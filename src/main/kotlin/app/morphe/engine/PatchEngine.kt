@@ -57,6 +57,7 @@ import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.util.logging.Handler
 import java.util.logging.Level
@@ -176,6 +177,53 @@ object PatchEngine {
     data class FailedPatch(val name: String, val error: String)
 
     /**
+     * Refuse a patched output that aliases any protected source, options, keystore
+     * or the retained-original vault. Applies to GUI and CLI before any workspace,
+     * patching, history change or replace-existing output move is attempted.
+     *
+     * Canonical paths detect relative / symlinked parents. isSameFile also detects
+     * existing hardlinks, which canonical path comparison alone does not detect.
+     * Failure to verify a destination is a refusal, never permission to overwrite.
+     */
+    internal fun outputDestinationConflict(
+        config: Config,
+        outputApk: File,
+        retainedOriginals: File = MorpheData.originalApksDir,
+    ): String? = try {
+        val target = outputApk.toPath()
+        if (Files.isSymbolicLink(target)) return "Refusing patched APK output through a symbolic link"
+        if (Files.isDirectory(target)) return "Refusing patched APK output over a directory"
+
+        val canonicalTarget = outputApk.canonicalFile
+        if (canonicalTarget.toPath().startsWith(retainedOriginals.canonicalFile.toPath())) {
+            return "Refusing patched APK output inside the retained-original store"
+        }
+
+        val protectedFiles = buildList {
+            add("original APK input" to config.inputApk)
+            config.patchFiles.forEach { add("patch bundle input" to it) }
+            config.bundleScopes.forEach { add("patch bundle input" to it.bundleFile) }
+            config.optionsFile?.let { add("patch options" to it) }
+            config.keystoreDetails?.keyStore?.let { add("selected signing keystore" to it) }
+            add("desktop configuration" to MorpheData.configFile)
+            add("default signing keystore" to MorpheData.defaultKeystoreFile)
+            add("imported signing keystore" to MorpheData.importedKeystoreFile)
+        }
+        for ((description, file) in protectedFiles) {
+            val sameCanonicalPath = canonicalTarget == file.canonicalFile
+            val sameExistingFile = Files.exists(target, LinkOption.NOFOLLOW_LINKS) &&
+                Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                Files.isSameFile(target, file.toPath())
+            if (sameCanonicalPath || sameExistingFile) {
+                return "Refusing patched APK output over $description"
+            }
+        }
+        null
+    } catch (e: Exception) {
+        "Could not safely verify the patched APK output destination: ${e.message ?: e::class.simpleName}"
+    }
+
+    /**
      * Executes the patching pipeline according to [config]. What the run reports goes to [Logger]
      * and, along with its steps, to [onEvent], from whichever thread reports it.
      */
@@ -193,6 +241,19 @@ object PatchEngine {
                 patchesFile = primaryPatchesFile,
                 baseOutputDir = OriginalApkStore.shared.outputBaseFor(config.inputApk),
                 appDisplayName = displayName,
+            )
+        }
+
+        // REPLACE_EXISTING below is never allowed to replace a selected input,
+        // signer material, settings or a retained original, even through hardlinks.
+        outputDestinationConflict(config, finalOutputApk)?.let { refusal ->
+            return@withContext Result(
+                success = false,
+                outputPath = finalOutputApk.absolutePath,
+                packageName = "",
+                packageVersion = "",
+                failureReason = refusal,
+                failureDetail = refusal,
             )
         }
 
