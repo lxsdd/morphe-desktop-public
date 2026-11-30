@@ -16,6 +16,7 @@ EXTRA = {
     "tools/require_monotonic_public_beta.py",
     "tools/test_home_scrolling_contract.py",
     "tools/test_source_release_discovery_contract.py",
+    "tools/test_upstream_config_cache_contract.py",
     ".github/workflows/build_pull_request.yml",
     ".github/workflows/public_preview_delivery.yml",
 }

@@ -10,6 +10,10 @@ import app.morphe.engine.SaveOriginalApk
 import app.morphe.engine.util.Logger
 import app.morphe.engine.util.PortablePaths
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -144,19 +148,43 @@ open class EngineConfigRepository(
     }
 }
 
+/** GUI and engine settings share one file and one read-merge-write lock. */
+private val sharedConfigFileWriteLock = Any()
+
+/** Never overwrite a corrupt config or write a partially serialized config in place. */
 internal fun mergeAndSaveJsonObject(
     configFile: File,
     json: Json,
     newEntries: JsonObject,
 ) {
-    val existingObj = if (configFile.exists()) {
-        runCatching { json.parseToJsonElement(configFile.readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
-    } else JsonObject(emptyMap())
+    synchronized(sharedConfigFileWriteLock) {
+        val old = if (configFile.exists()) {
+            // Fail closed: silently replacing corrupt data could erase signing
+            // keys, owner preferences or a user's trusted source selections.
+            json.parseToJsonElement(configFile.readText()).jsonObject
+        } else JsonObject(emptyMap())
 
-    val mergedMap = existingObj.toMutableMap()
-    newEntries.forEach { (k, v) -> mergedMap[k] = v }
-    val mergedJson = json.encodeToString(JsonObject.serializer(), JsonObject(mergedMap))
-
-    configFile.parentFile?.mkdirs()
-    configFile.writeText(mergedJson)
+        val merged = old.toMutableMap()
+        newEntries.forEach { (key, value) -> merged[key] = value }
+        val serialized = json.encodeToString(JsonObject.serializer(), JsonObject(merged))
+        val target = configFile.toPath().toAbsolutePath().normalize()
+        val parent = target.parent ?: error("Config path has no parent: $target")
+        Files.createDirectories(parent)
+        val temp = Files.createTempFile(parent, "${configFile.name}.", ".tmp")
+        try {
+            FileOutputStream(temp.toFile()).use { stream ->
+                stream.write(serialized.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                // Rename a fully prepared file; never fall back to truncating
+                // the original when another process locks it on Windows.
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temp)
+        }
+    }
 }

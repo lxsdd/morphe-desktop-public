@@ -20,6 +20,8 @@ import app.morphe.gui.ui.theme.ThemePreference
 import app.morphe.gui.ui.theme.ThemeStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -36,7 +38,8 @@ open class ConfigRepository {
         classDiscriminator = "#kind"
     }
 
-    private var cachedConfig: AppConfig? = null
+    @Volatile private var cachedConfig: AppConfig? = null
+    private val loadMutex = Mutex()
 
     /**
      * Load config from file, or return default if not exists.
@@ -44,30 +47,29 @@ open class ConfigRepository {
     open suspend fun loadConfig(): AppConfig = withContext(Dispatchers.IO) {
         cachedConfig?.let { return@withContext it }
 
-        // One-time migration from the legacy per-OS app-data path to the
-        // unified morphe-data location. Runs once and is a no-op thereafter.
-        ConfigMigration.runIfNeeded()
-
-        val configFile = MorpheData.configFile
-
-        try {
-            if (configFile.exists()) {
-                val content = configFile.readText()
-                val config = json.decodeFromString<AppConfig>(content)
-                cachedConfig = config
-                Logger.info("Config loaded from ${configFile.absolutePath}")
-                config
-            } else {
-                Logger.info("No config file found, using defaults")
-                val default = AppConfig()
-                saveConfig(default)
-                default
+        // Only one startup caller may migrate/load/create the shared default.
+        loadMutex.withLock {
+            cachedConfig?.let { return@withLock it }
+            ConfigMigration.runIfNeeded()
+            val configFile = MorpheData.configFile
+            try {
+                if (configFile.exists()) {
+                    val config = json.decodeFromString<AppConfig>(configFile.readText())
+                    cachedConfig = config
+                    Logger.info("Config loaded from ${configFile.absolutePath}")
+                    config
+                } else {
+                    val default = AppConfig()
+                    saveConfig(default)
+                    default
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Never save defaults over a corrupt or unreadable user config.
+                Logger.error("Failed to load config; in-memory defaults only", e)
+                AppConfig()
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.error("Failed to load config, using defaults", e)
-            AppConfig()
         }
     }
 

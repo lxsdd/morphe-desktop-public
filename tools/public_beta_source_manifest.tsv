@@ -1,4 +1,4 @@
-b2b0a88bc54a4dbddd127b55fd319f47cf257aa7	.github/workflows/build_pull_request.yml
+e34792f1130d9ab689f3b5267842e98b4d887366	.github/workflows/build_pull_request.yml
 6dd0f49b1a62f4a0550aea329bae9d1d7db16b0b	.github/workflows/public_preview_delivery.yml
 2820ed1b624beadf2556d731053344c26c85f59b	aboutlibraries/libraries/app.morphe.cli.json
 38cf976064ca7dd6e36dc6c152a002c36140085a	aboutlibraries/licenses/antlr-v2-bsd3.json
@@ -207,7 +207,7 @@ ab8c616969deb5ae3fb17993c2a52a110168ee12	src/main/kotlin/app/morphe/engine/apk/B
 9621919b3091dea1c4e2e454bcb6c67c10f00cfc	src/main/kotlin/app/morphe/engine/BootstrapProgress.kt
 d91a43ba9eceae92ec0fbdf6d0e2ef8dd9b38010	src/main/kotlin/app/morphe/engine/CacheManager.kt
 b5c4366d4b9a7e1f0f5a669c3c816e694aedf6de	src/main/kotlin/app/morphe/engine/config/EngineConfig.kt
-35d46a99a3d594cb411364330d2430a0514248c1	src/main/kotlin/app/morphe/engine/config/EngineConfigRepository.kt
+4d746b8eb8179413814ac461b80e9a87fdf615b7	src/main/kotlin/app/morphe/engine/config/EngineConfigRepository.kt
 45ff46b5bbffac2affda20f1903c538e2af015f1	src/main/kotlin/app/morphe/engine/CustomDesktopReleaseCatalog.kt
 1b6ee34179723aa86b4067758639b348eb4b8633	src/main/kotlin/app/morphe/engine/DevicePatchDeploymentStore.kt
 7749dc835fbf7d131561abfb99dd10658422e686	src/main/kotlin/app/morphe/engine/installation/AdbApkInstaller.kt
@@ -223,7 +223,7 @@ d29381b2798b442bef506e3c3860b8de296714ac	src/main/kotlin/app/morphe/engine/model
 f87d25f89d0082fd22237082a3ebd08e35821744	src/main/kotlin/app/morphe/engine/MorpheComponents.kt
 3e17378e69fc5479c88ecbaf061e457fb362eae7	src/main/kotlin/app/morphe/engine/MorpheConstants.kt
 20955face6b9004bb9c7ad8ea89d469153452ce1	src/main/kotlin/app/morphe/engine/MorpheData.kt
-b81c8e75ec1181405155330fec8db4f1cdcaea39	src/main/kotlin/app/morphe/engine/MultiSourceLoader.kt
+4b0dc03d3851572c1d9480c7685a6454a5b597a6	src/main/kotlin/app/morphe/engine/MultiSourceLoader.kt
 bd8b62d28fbb3eeed59713d1790347e1c65fa0d0	src/main/kotlin/app/morphe/engine/network/HttpClient.kt
 68e925ba3ea3241a2ef082dbf8e65440870ac31e	src/main/kotlin/app/morphe/engine/network/HttpService.kt
 ee170d409c06adc0965f964150bfee90518880ab	src/main/kotlin/app/morphe/engine/options/PatchOption.kt
@@ -245,7 +245,7 @@ a758fa3de4a15598e593bf697ac6d64d5c040b32	src/main/kotlin/app/morphe/engine/patch
 3ea6ae53248944d6247435f72ba8ea5802557323	src/main/kotlin/app/morphe/engine/patches/PullRequestPatchSource.kt
 182f9406e6bb1840ddd271d8a5641ab527122c13	src/main/kotlin/app/morphe/engine/patches/RemotePatchSource.kt
 feaa2fbfed9e508ad745b07c9becbc96ef42ea4b	src/main/kotlin/app/morphe/engine/patches/RemotePatchSourceFactory.kt
-163887ac45adb33088a28e99c4d58fb342bd914c	src/main/kotlin/app/morphe/engine/patches/SupportedAppCatalog.kt
+f434e6e95a4dca771ce91be273a5e1fe7e6ef5aa	src/main/kotlin/app/morphe/engine/patches/SupportedAppCatalog.kt
 d9c28764a9936a58304f72bb6e0d5e3315684a14	src/main/kotlin/app/morphe/engine/PatchEvent.kt
 f42d017d4e994bddd716237c37ab54a1f95a81d5	src/main/kotlin/app/morphe/engine/PatchExtensions.kt
 75d32a2b878e48e0671601d25177f49bf6b0e7dd	src/main/kotlin/app/morphe/engine/PlatformCheck.kt
@@ -281,7 +281,7 @@ f45982d2be825b7475d2710dd1b984b9d074dc76	src/main/kotlin/app/morphe/gui/data/con
 823fe364f99efea295f8fa3797ab93baaa86f63d	src/main/kotlin/app/morphe/gui/data/model/SupportedApp.kt
 4bee6beca856acb5d9756c459bd3102c9908e00b	src/main/kotlin/app/morphe/gui/data/repository/ChangelogRepository.kt
 932fd469739219d3eccc68c1c607a6fe854ea707	src/main/kotlin/app/morphe/gui/data/repository/ConfigMigration.kt
-e95d84ac9bab0c970f435e14233604163601843d	src/main/kotlin/app/morphe/gui/data/repository/ConfigRepository.kt
+fe0d6f04d3f61f176d823b9375ca13aac4f6607b	src/main/kotlin/app/morphe/gui/data/repository/ConfigRepository.kt
 9e2db5cd4d12427512bd394cee27723c4b8fa1a7	src/main/kotlin/app/morphe/gui/data/repository/LanguageRepository.kt
 a656dfc68a045a5f0103602a0677a702cc2a7c3b	src/main/kotlin/app/morphe/gui/data/repository/PatchPreferencesRepository.kt
 8d8f9432a2cae2b991bcc282199eef635539a496	src/main/kotlin/app/morphe/gui/data/repository/PatchRepository.kt
@@ -543,6 +543,7 @@ b828c3aef59427e7cf1b7da559825c3a6b145832	src/main/resources/fonts/RobotoMono-Sem
 6d5671159059a7151a4943ab412a82f161bec213	src/test/kotlin/app/morphe/desktop/command/OptionValueConverterTest.kt
 649fa4b16855120b1e95568a4be76bd865d585cb	src/test/kotlin/app/morphe/desktop/command/PatchingTest.kt
 2640d0ca9439148c21d14b189094b66d6fb53f40	src/test/kotlin/app/morphe/desktop/command/PatchOptionsFileTest.kt
+f22d88ccba7a4a3c544cbde53510a01129cd14d5	src/test/kotlin/app/morphe/engine/MultiSourceContentCacheTest.kt
 1c231eb89fa08b3d299ef28fdb48cdfc6a2ad6de	src/test/kotlin/app/morphe/engine/apk/ApkInspectorTest.kt
 42f9fd3837f56604c700360f15bc44307bff2030	src/test/kotlin/app/morphe/engine/apk/ApkOutputNamingTest.kt
 890abd67c79ec9f32e254fac1806a1101d0bb976	src/test/kotlin/app/morphe/engine/apk/BundleBaseApkSelectionTest.kt
@@ -554,6 +555,7 @@ b828c3aef59427e7cf1b7da559825c3a6b145832	src/main/resources/fonts/RobotoMono-Sem
 ceafcc0ebfaf5d3be9763074cafe3dea3e0548cd	src/test/kotlin/app/morphe/engine/CustomDesktopUpdateStatusTest.kt
 7b24ad643d4d5abc13ec2ae5f7db548e30edcd9d	src/test/kotlin/app/morphe/engine/DevicePatchDeploymentStorePortTest.kt
 393c73064579fc43a5752d62e7cf6ac41e748d91	src/test/kotlin/app/morphe/engine/DevicePatchDeploymentStoreTest.kt
+adf0ce74c2b69f9bc9f6ca3e75f5ccd6522c2c31	src/test/kotlin/app/morphe/engine/config/MergeAndSaveJsonObjectTest.kt
 74e24589aa5b7a102d9cd00ba97ac17d9a0d2542	src/test/kotlin/app/morphe/engine/installation/AdbApkInstallerTest.kt
 3b86e20f47befe1502549d3b7d61dd0868f78bff	src/test/kotlin/app/morphe/engine/installation/AdbDeviceTargetSafetyTest.kt
 352fd806f119cca792438e9dca2e38a9a12772e4	src/test/kotlin/app/morphe/engine/installation/AdbExactSerialTargetPortTest.kt
@@ -653,9 +655,10 @@ b880a616e14cfaf088664b1bb6bdd9bdf709292f	src/test/kotlin/app/morphe/WindowsRende
 ebbc781e7821a218ead1fd760bb4ed0de8e9a8a4	src/test/resources/nowinandroid-apk
 edc63be6bbe774bdd63374106b8c7ffa04dfffe1	tools/test_home_scrolling_contract.py
 d112cfd5a5d6d9eb89bb83b9fb3b2bb16b68bc21	tools/test_public_preview_delivery_contract.py
+d6bf171d6197e32cc4be4ca570a7e1cba5743e55	tools/test_upstream_config_cache_contract.py
 5c8cde7db22d406a9d1ae6703ad80661931dd0cc	tools/test_verify_compose_resource_keys.py
 87421d03a6c296c915038cf27dd9139421102de2	tools/verify_compose_resource_keys.py
-5037f6063c8ec0bb2689b864c5dd0a09f8e66018	tools/verify_public_beta_source_manifest.py
+3ac5645f9ae7e717c5cf60b5161cfe16c3d28526	tools/verify_public_beta_source_manifest.py
 cb42d0ee368ac2e1ba8634b05c109ae0c2453052	src/test/kotlin/app/morphe/gui/ui/screens/home/HomeDesktopUpdateStatusTest.kt
 70f2472b3bf6342262fa88076317a1551de90c6c	src/main/kotlin/app/morphe/gui/ui/components/SourceUpdateBanner.kt
 747f37a154e4b6c5de00adf6706715391bb0b388	src/test/kotlin/app/morphe/gui/ui/components/SourceUpdateBannerStateTest.kt
