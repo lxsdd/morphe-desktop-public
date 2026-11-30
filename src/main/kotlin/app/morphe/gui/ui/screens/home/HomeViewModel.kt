@@ -639,6 +639,7 @@ class HomeViewModel(
         sourceBannerDismissJob?.cancel()
         updateMetadataGeneration.next()
         latestResolvedApps = null
+        latestUpdateEvidenceSnapshot = null
         loadJob = viewModelScope.launch {
             if (forceRefresh) changelogRepository.invalidate()
             _uiState.value = _uiState.value.copy(
@@ -863,11 +864,16 @@ class HomeViewModel(
         recallUpdateInfo(record, _uiState.value.supportedApps)
 
     /** Precomputes update info for all patched records. */
-    private fun buildUpdateInfoMap(apps: List<SupportedApp>): Map<String, RecallUpdateInfo> =
-        patchedRecordsByPackage.values.associate { it.packageName to recallUpdateInfo(it, apps) }
+    private fun buildUpdateInfoMap(
+        apps: List<SupportedApp>,
+        proofSources: EnabledSourcesLoader.Result? = latestUpdateEvidenceSnapshot ?: cachedSourcesResult,
+    ): Map<String, RecallUpdateInfo> = patchedRecordsByPackage.values.associate {
+        it.packageName to recallUpdateInfo(it, apps, proofSources)
+    }
 
-    // Supported apps parsed from the latest patches to preview upgrade targets.
+    // Read-only latest-source evidence. Never replace selected/pinned patch inputs.
     private var latestResolvedApps: List<SupportedApp>? = null
+    private var latestUpdateEvidenceSnapshot: EnabledSourcesLoader.Result? = null
 
     /** Background-resolves the latest patches to preview available app upgrades. */
     private fun eagerlyResolveLatestApps() {
@@ -877,18 +883,29 @@ class HomeViewModel(
         } == true
         if (!anyBehind || patchedRecordsByPackage.isEmpty()) return
         val generation = updateMetadataGeneration.next()
+        val sourceEpoch = sourceReloadEpoch.get()
         viewModelScope.launch {
             try {
                 val enabled = patchSourceManager.getEnabledRepositories()
-                val result = EnabledSourcesLoader.loadAll(enabled, emptyMap(), engineConfigRepository.loadConfig().excludedMppPatterns)
-                val (apps, updateInfo) = withContext(Dispatchers.IO) {
+                val result = EnabledSourcesLoader.loadAll(
+                    enabled, emptyMap(), engineConfigRepository.loadConfig().excludedMppPatterns,
+                )
+                if (!updateMetadataGeneration.isCurrent(generation) ||
+                    sourceReloadEpoch.get() != sourceEpoch || !result.anyLoaded) return@launch
+                // Recheck actual latest signed MPP contents, not just version tags.
+                val (apps, states, updateInfo) = withContext(Dispatchers.IO) {
                     val a = SupportedAppCatalog.extractSupportedAppsFromMetadata(result.unionPatches)
-                    val u = buildUpdateInfoMap(a)
-                    a to u
+                    val st = computePatchedStates(a, result)
+                    val u = buildUpdateInfoMap(a, result)
+                    Triple(a, st, u)
                 }
-                if (!updateMetadataGeneration.isCurrent(generation)) return@launch
+                if (!updateMetadataGeneration.isCurrent(generation) ||
+                    sourceReloadEpoch.get() != sourceEpoch) return@launch
+                latestUpdateEvidenceSnapshot = result
                 latestResolvedApps = apps
-                _uiState.value = _uiState.value.copy(updateInfoByPackage = updateInfo)
+                _uiState.value = _uiState.value.copy(
+                    patchedStates = states, updateInfoByPackage = updateInfo,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -900,8 +917,9 @@ class HomeViewModel(
     private fun recallUpdateInfo(
         record: PatchedAppRecord,
         apps: List<SupportedApp>,
+        proofSources: EnabledSourcesLoader.Result? = latestUpdateEvidenceSnapshot ?: cachedSourcesResult,
     ): RecallUpdateInfo {
-        val current = cachedSourcesResult?.usableResolvedSources.orEmpty()
+        val current = proofSources?.usableResolvedSources.orEmpty()
         // Match historical identity against ALL configured sources, including disabled
         // and failed ones. A failed 404 source cannot be identified from usable files.
         val allSources = patchSourceManager.allSources.value
@@ -909,18 +927,12 @@ class HomeViewModel(
         val changedSources = relevantSourceUpdates[record.packageName].orEmpty()
         val incompleteSources = incompleteSourceChecks[record.packageName].orEmpty()
         val checkedSources = checkedSourceChecks[record.packageName].orEmpty()
-        val sources = record.sourcesSnapshot
-            // Include only sources that provided patches for this record.
-            .filter { snap ->
-                val sel = record.patchSelectionByBundle[snap.sourceName]
-                sel == null || sel.isNotEmpty()
-            }
-            .map { snap ->
+        val sources = recordedPatchSourcesInUse(record).map { snap ->
                 val id = matchHistoricalSourceId(snap, identities)
                 val resolved = current.firstOrNull { it.source.id == id }
                 val configured = allSources.firstOrNull { it.id == id }
-                val resolvedAttempt = cachedSourcesResult?.resolved?.firstOrNull { it.source.id == id }
-                val loadedAttempt = cachedSourcesResult?.loaded?.perSource?.firstOrNull { it.sourceId == id }
+                val resolvedAttempt = proofSources?.resolved?.firstOrNull { it.source.id == id }
+                val loadedAttempt = proofSources?.loaded?.perSource?.firstOrNull { it.sourceId == id }
                 val cleanName = resolved?.source?.name ?: configured?.name
                     ?: PatchSourceNaming.sanitize(snap.sourceName, allSources)
                 val latest = resolved?.latestAvailableVersion ?: resolved?.resolvedVersion
@@ -940,7 +952,7 @@ class HomeViewModel(
                     error = resolvedAttempt?.error ?: loadedAttempt?.error?.message,
                     offline = resolved?.isOffline == true,
                     compatiblePatches = id != null && sourceContainsCompatiblePackage(
-                        cachedSourcesResult?.patchesBySource?.get(id), record.packageName,
+                        proofSources?.patchesBySource?.get(id), record.packageName,
                     ),
                     scopedCheckComplete = scoped,
                     channelKnown = sourceChannel != HomePatchBundleChannel.UNKNOWN,
@@ -1056,9 +1068,10 @@ class HomeViewModel(
     private fun refreshPatchedState() {
         viewModelScope.launch {
             val (states, records, updates) = withContext(Dispatchers.IO) {
-                val st = computePatchedStates(_uiState.value.supportedApps)
+                val apps = latestResolvedApps ?: _uiState.value.supportedApps
+                val st = computePatchedStates(apps)
                 val rec = sortedPatchedRecords()
-                val up = buildUpdateInfoMap(latestResolvedApps ?: _uiState.value.supportedApps)
+                val up = buildUpdateInfoMap(apps)
                 Triple(st, rec, up)
             }
             _uiState.value = _uiState.value.copy(
@@ -1076,6 +1089,7 @@ class HomeViewModel(
 
     private suspend fun computePatchedStates(
         apps: List<SupportedApp>,
+        proofSources: EnabledSourcesLoader.Result? = latestUpdateEvidenceSnapshot ?: cachedSourcesResult,
     ): Map<String, PatchedAppState> = try {
         val records = patchedAppStore.getAll().associateBy { it.packageName }
         patchedRecordsByPackage = records
@@ -1087,7 +1101,7 @@ class HomeViewModel(
             val record = records[app.packageName]
             val output = record?.let { File(it.outputApkPath) }
             val proof = if (record == null) PatchSourceAssessment()
-                else relevantUpdatedSources(record, app)
+                else relevantUpdatedSources(record, app, proofSources)
             if (proof.changed.isNotEmpty()) relevant[app.packageName] = proof.changed
             if (proof.unknown.isNotEmpty()) incomplete[app.packageName] = proof.unknown
             if (proof.checked.isNotEmpty()) checked[app.packageName] = proof.checked
@@ -1380,19 +1394,25 @@ class HomeViewModel(
     private suspend fun relevantUpdatedSources(
         record: PatchedAppRecord,
         app: SupportedApp,
+        proofSources: EnabledSourcesLoader.Result?,
     ): PatchSourceAssessment {
-        val usable = cachedSourcesResult?.usableResolvedSources.orEmpty()
+        val usable = proofSources?.usableResolvedSources.orEmpty()
         val identities = patchSourceManager.allSources.value.map { it.id to it.name }
         val names = appNameCandidates(app)
         val changed = mutableSetOf<String>()
         val unknown = mutableSetOf<String>()
         val checked = mutableSetOf<String>()
-        for (snapshot in record.sourcesSnapshot) {
+        for (snapshot in recordedPatchSourcesInUse(record)) {
             val sourceId = matchHistoricalSourceId(snapshot, identities)
             val resolved = usable.firstOrNull { it.source.id == sourceId }
-            val hasCompatiblePatches = sourceId != null &&
-                sourceContainsCompatiblePackage(cachedSourcesResult?.patchesBySource?.get(sourceId), record.packageName)
             val latest = resolved?.latestAvailableVersion ?: resolved?.resolvedVersion
+            // Announced newer tags do not establish APK compatibility.
+            val newestBundleWasLoaded = resolved != null &&
+                !isNewerVersion(latest, resolved.resolvedVersion)
+            val hasCompatiblePatches = sourceId != null && newestBundleWasLoaded &&
+                sourceContainsCompatibleRecordedBuild(
+                    proofSources?.patchesBySource?.get(sourceId), record,
+                )
             val needChangelog = resolved != null && !resolved.isOffline &&
                 resolved.source.type != PatchSourceType.LOCAL &&
                 !latest.isNullOrBlank() && isNewerVersion(latest, snapshot.version)
@@ -2158,9 +2178,33 @@ internal fun matchHistoricalSourceId(
     return null
 }
 
-/** A current patch source must actually still expose compatible patches for the app. */
+/** Package-only membership is diagnostics, not proof of an applicable APK build. */
 internal fun sourceContainsCompatiblePackage(patches: List<PatchMetadata>?, packageName: String): Boolean =
     patches?.any { patch -> patch.compatiblePackages.any { it.name == packageName } } == true
+
+/** Exclude sources that had an explicitly empty patch selection at patch time. */
+internal fun recordedPatchSourcesInUse(
+    record: PatchedAppRecord,
+): List<PatchedAppRecord.PatchedSourceSnapshot> = record.sourcesSnapshot.filter { snap ->
+    val ids = record.patchSelectionByBundle[snap.sourceName]
+    ids == null || ids.isNotEmpty()
+}
+
+/** Fail closed on missing source, wrong version or missing restricted build code. */
+internal fun sourceContainsCompatibleRecordedBuild(
+    patches: List<PatchMetadata>?,
+    record: PatchedAppRecord,
+): Boolean {
+    val version = record.apkVersion.removePrefix("v").trim()
+    if (version.isBlank() || version.equals("unknown", ignoreCase = true)) return false
+    return patches?.any { patch ->
+        patch.isCompatibleWith(
+            packageName = record.packageName,
+            versionName = version,
+            versionCode = record.apkVersionCode?.toLong(),
+        )
+    } == true
+}
 
 /** Never mistake an unverified changelog or source for a confirmed zero updates. */
 internal fun assessScopedSourceChange(

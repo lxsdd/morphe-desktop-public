@@ -1,5 +1,27 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-11-30 — Post-beta.13 patch-update evidence repair (UNRELEASED)
+
+User screenshots of 18 relevant installed applications exposed a real missed
+scope: official changelog groups such as `YouTube / YouTube Music - Force original
+audio` did not match either app. Exact group member matching, retained release
+bounds, experimental-support-only exclusions and name-collision negatives are
+now covered by synthetic Kotlin tests. Source-level patch update evidence now
+requires a *loaded* latest signed bundle with a package, recorded version and
+versionCode-compatible patch, never only a new tag or package membership.
+Sources with an explicitly empty historical patch selection are excluded.
+The existing read-only latest metadata resolver now recomputes scoped patch
+proof, not just app version suggestions. User-selected pinned patching inputs,
+signer/owner, ADB, original APK and fallback protections remain intact.
+Unknown/missing metadata remains UNKNOWN, not a confirmed update or zero.
+
+Existing private PR #13 and public mirror PR #50 only. This is post-beta.13
+source work, not a new binary; public exact-SHA native CI is mandatory.
+No release, tag, branch, merge, private CI or device/APK/keystore writes.
+
+---
+
+
 ## 2026-11-30 — Beta.13 Patcher 2.7.0 / ARSCLib API migration (unreleased)
 
 **Corrective safety qualification:** After the first CI run, an old 2.5
