@@ -6,6 +6,8 @@
 package app.morphe.engine.model
 
 import app.morphe.engine.options.PatchOption
+import app.morphe.engine.apk.ApkFormFactor
+import java.io.File
 import app.morphe.patcher.patch.ApkArchitecture
 import app.morphe.patcher.patch.AvailabilityResolver
 import app.morphe.patcher.patch.FormFactor
@@ -62,6 +64,31 @@ data class PatchMetadata(
             }
         }
     }
+}
+
+
+/** Narrows only the chosen package entry; unrelated package declarations stay intact. */
+fun PatchMetadata.forBuild(packageName: String, formFactor: FormFactor): PatchMetadata? {
+    val kept = compatiblePackages.filter {
+        it.name != packageName || it.formFactor == null || it.formFactor == formFactor
+    }
+    return when {
+        kept.size == compatiblePackages.size -> this
+        kept.none { it.name == packageName } -> null
+        else -> copy(compatiblePackages = kept)
+    }
+}
+
+/** Form factors declared by all enabled sources, not only the first bundle. */
+fun Iterable<PatchMetadata>.formFactorsOf(packageName: String): Set<FormFactor> =
+    flatMap { it.compatiblePackages }
+        .filter { it.name == packageName }
+        .mapNotNullTo(mutableSetOf()) { it.formFactor }
+
+/** Unknown archive/manifest means no narrowing; never infer form factor from a device. */
+fun List<PatchMetadata>.forBuildIn(packageName: String, apk: File): List<PatchMetadata> {
+    val factor = ApkFormFactor.narrowing(formFactorsOf(packageName), apk) ?: return this
+    return mapNotNull { it.forBuild(packageName, factor) }
 }
 
 @Serializable

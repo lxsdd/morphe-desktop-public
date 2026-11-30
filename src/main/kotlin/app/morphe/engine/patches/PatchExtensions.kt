@@ -17,6 +17,20 @@ fun FormFactor?.displayLabel(): String? = when (this) {
     FormFactor.MOBILE, null -> null
 }
 
+
+/** All relevant declared build classes across the actually loaded patch sources. */
+fun Iterable<Patch>.formFactorsOf(packageName: String): Set<FormFactor> =
+    flatMap { it.compatibility.orEmpty() }
+        .filter { it.packageName == packageName }
+        .mapNotNullTo(mutableSetOf()) { it.formFactor }
+
+/** A forced version override cannot make a phone-only patch valid for a TV build. */
+fun Patch.appliesToFormFactor(packageName: String, formFactor: FormFactor?): Boolean {
+    if (formFactor == null) return true
+    val entries = compatibility?.filter { it.packageName == packageName }.orEmpty()
+    return entries.isEmpty() || entries.any { it.formFactor == null || it.formFactor == formFactor }
+}
+
 fun Patch.versionCodesFor(
     packageName: String?,
     versionName: String,

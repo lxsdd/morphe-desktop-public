@@ -40,6 +40,7 @@ import app.morphe.gui.util.ReadOnlyDeviceBuildVerifier
 import app.morphe.gui.util.canCheckRecordedDeviceApk
 import app.morphe.engine.util.isNewerVersion
 import app.morphe.engine.model.PatchMetadata
+import app.morphe.engine.model.forBuildIn
 import app.morphe.engine.model.SupportedApp
 import app.morphe.engine.model.VersionResolution
 import app.morphe.engine.model.VersionStatus
@@ -238,14 +239,19 @@ class HomeViewModel(
             cachedPatches
         }
 
+        // A phone build must never inherit a TV/watch patch merely because the package matches.
+        // On unreadable manifests, the build cannot be inferred and the existing behavior applies.
+        val buildPatches = withContext(Dispatchers.IO) {
+            availablePatches.forBuildIn(apkInfo.packageName, inputFile)
+        }
         val candidatePatches = if (allowIncompatible) {
-            availablePatches.filter { it.isUniversal || it.isCompatibleWith(apkInfo.packageName) }
+            buildPatches.filter { it.isUniversal || it.isCompatibleWith(apkInfo.packageName) }
         } else {
-            val matchingVersion = availablePatches.filter {
+            val matchingVersion = buildPatches.filter {
                 it.isUniversal || it.isCompatibleWith(apkInfo.packageName, apkInfo.versionName)
             }
             matchingVersion.ifEmpty {
-                availablePatches.filter { it.isUniversal || it.isCompatibleWith(apkInfo.packageName) }
+                buildPatches.filter { it.isUniversal || it.isCompatibleWith(apkInfo.packageName) }
             }
         }
 

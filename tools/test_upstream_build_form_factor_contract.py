@@ -1,0 +1,62 @@
+"""Production-path regressions for upstream APK form-factor build isolation."""
+from pathlib import Path
+import unittest
+
+SRC = Path("src/main/kotlin/app/morphe")
+def read(rel): return (SRC / rel).read_text(encoding="utf-8")
+
+class BuildFormFactorContractTest(unittest.TestCase):
+    def test_real_original_apk_manifest_decides_build_without_device_guess(self):
+        factor = read("engine/apk/ApkFormFactor.kt")
+        for marker in ("BundleBaseApkSelection.select(", "AndroidManifestBlock.load(",
+            "MAX_MANIFEST_BYTES", "android.hardware.type.watch",
+            "android.hardware.type.automotive", "android.software.leanback",
+            "android.intent.category.LEANBACK_LAUNCHER",
+            "if (declared.size <= 1) null else of(file)", "return runCatching {"):
+            self.assertIn(marker, factor)
+        self.assertNotIn("AdbManager", factor)
+        self.assertNotIn("getConnectedDevices", factor)
+
+    def test_engine_never_bypasses_different_build_even_when_forced(self):
+        engine = read("engine/PatchEngine.kt")
+        extensions = read("engine/patches/PatchExtensions.kt")
+        for marker in ("allLoadedPatches.formFactorsOf(packageName)",
+            "config.patches.formFactorsOf(packageName)", "formFactor = buildFormFactor,",
+            "formFactor = ApkFormFactor.narrowing(",
+            "if (!patch.appliesToFormFactor(packageName, formFactor))",
+            "matchesDeclaredBuildCodes(", "SplitBundleArchiveGuard.validate(inputApk)",
+            "OriginalApkStore.shared.removeVerifiedSourceAfterHistory("):
+            self.assertIn(marker, engine)
+        self.assertIn("entries.any { it.formFactor == null || it.formFactor == formFactor }",
+                      extensions)
+        function = engine.split("private fun isPatchCompatible(", 1)[1]
+        self.assertLess(function.index("if (!patch.appliesToFormFactor(packageName, formFactor))"),
+                        function.index("if (!force) {"))
+
+    def test_home_and_saved_choices_remain_build_specific(self):
+        meta = read("engine/model/PatchMetadata.kt")
+        select = read("gui/ui/screens/patches/PatchSelectionViewModel.kt")
+        home = read("gui/ui/screens/home/HomeViewModel.kt")
+        prefs = read("engine/options/PatchPreferencesRepository.kt")
+        seen = read("gui/data/repository/SeenPatchesRepository.kt")
+        for marker in ("fun PatchMetadata.forBuild(", "fun List<PatchMetadata>.forBuildIn("):
+            self.assertIn(marker, meta)
+        self.assertIn("availablePatches.forBuildIn(", home)
+        self.assertIn("loadedBundles.flatMap { it.patches }.formFactorsOf(packageName)", select)
+        self.assertIn("bundle.patches.mapNotNull { it.forBuild(packageName, build) }", select)
+        self.assertIn("otherBuildPatchesByBundle", select)
+        self.assertIn("keeping = otherBuildPatches", select)
+        self.assertIn("existing?.patches.orEmpty().filterKeys { it in keeping }", prefs)
+        self.assertIn("sources[sourceName] = (patchNames + previous).sorted()", seen)
+
+    def test_no_patcher_upgrade_or_paid_ci(self):
+        deps = Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
+        workflow = Path(".github/workflows/build_pull_request.yml").read_text(encoding="utf-8")
+        self.assertIn('morphe-patcher = "2.5.0"', deps)
+        self.assertIn("test_upstream_build_form_factor_contract.py", workflow)
+        self.assertNotIn("actions/upload-artifact", workflow)
+        self.assertIn("version = 2.2.0-beta.12",
+                      Path("gradle.properties").read_text(encoding="utf-8"))
+
+if __name__ == "__main__":
+    unittest.main()

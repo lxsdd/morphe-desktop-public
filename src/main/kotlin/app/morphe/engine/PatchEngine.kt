@@ -11,6 +11,7 @@ package app.morphe.engine
 import app.morphe.engine.apk.ApkInspector
 import app.morphe.engine.apk.ApkOutputNaming
 import app.morphe.engine.apk.BundleFormats
+import app.morphe.engine.apk.ApkFormFactor
 import app.morphe.engine.model.PatchedAppRecord
 import app.morphe.engine.options.PatchBundle
 import app.morphe.engine.options.computeOptionsDrift
@@ -22,6 +23,8 @@ import app.morphe.engine.options.toPatchBundle
 import app.morphe.engine.options.updateOptionsFileFromSnapshots
 import app.morphe.engine.options.writePatchBundles
 import app.morphe.engine.patches.PatchBundleLoader
+import app.morphe.engine.patches.appliesToFormFactor
+import app.morphe.engine.patches.formFactorsOf
 import app.morphe.engine.patches.supportedVersionsFor
 import app.morphe.engine.util.FileChecksum
 import app.morphe.engine.util.Logger
@@ -442,6 +445,11 @@ object PatchEngine {
                     }
 
                     val allLoadedPatches = loadedBundles.flatMap { it.patches }.toSet()
+                    // Source-declared build classes are considered across every signed bundle.
+                    val buildFormFactor = ApkFormFactor.narrowing(
+                        allLoadedPatches.formFactorsOf(packageName), config.inputApk,
+                    )
+                    buildFormFactor?.let { info("Selecting ${it.name.lowercase()} build patches") }
                     val flatResolvedOpts = if (config.flatPatchOptions.isNotEmpty()) {
                         resolveFlatPatchOptions(
                             patches = allLoadedPatches,
@@ -468,6 +476,7 @@ object PatchEngine {
                             packageName = packageName,
                             packageVersion = packageVersion,
                             packageVersionCode = packageVersionCode,
+                            formFactor = buildFormFactor,
                             enabledNames = effectiveEnabledNames,
                             enabledIndices = scope.enabledPatchIndices,
                             disabledNames = effectiveDisabledNames,
@@ -513,6 +522,9 @@ object PatchEngine {
                         packageName = packageName,
                         packageVersion = packageVersion,
                         packageVersionCode = packageVersionCode,
+                        formFactor = ApkFormFactor.narrowing(
+                            config.patches.formFactorsOf(packageName), config.inputApk,
+                        ),
                         enabledPatches = config.enabledPatches,
                         disabledPatches = config.disabledPatches,
                         exclusiveMode = config.exclusiveMode,
@@ -826,6 +838,7 @@ object PatchEngine {
         packageName: String,
         packageVersion: String,
         packageVersionCode: Long?,
+        formFactor: app.morphe.patcher.patch.FormFactor?,
         enabledNames: Set<String>,
         enabledIndices: Set<Int>,
         disabledNames: Set<String>,
@@ -842,7 +855,7 @@ object PatchEngine {
         patches.withIndex().forEach patchLoop@{ (i, patch) ->
             val patchName = patch.name ?: return@patchLoop
             val patchNameLower = patchName.lowercase()
-            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, force, log)) {
+            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, formFactor, force, log)) {
                 return@patchLoop
             }
 
@@ -876,6 +889,7 @@ object PatchEngine {
         packageName: String,
         packageVersion: String,
         packageVersionCode: Long?,
+        formFactor: app.morphe.patcher.patch.FormFactor?,
         enabledPatches: Set<String>,
         disabledPatches: Set<String>,
         exclusiveMode: Boolean,
@@ -889,7 +903,7 @@ object PatchEngine {
             val patchName = patch.name ?: return@patchLoop
             val patchNameLower = patchName.lowercase()
 
-            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, forceCompatibility, log)) {
+            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, formFactor, forceCompatibility, log)) {
                 return@patchLoop
             }
 
@@ -915,9 +929,14 @@ object PatchEngine {
         packageName: String,
         packageVersion: String,
         packageVersionCode: Long?,
+        formFactor: app.morphe.patcher.patch.FormFactor?,
         force: Boolean,
         log: (String) -> Unit,
     ): Boolean {
+        if (!patch.appliesToFormFactor(packageName, formFactor)) {
+            log("Skipping \"$patchName\": patch belongs to another device build of $packageName")
+            return false
+        }
         val supportedVersions = patch.supportedVersionsFor(packageName)
         when {
             supportedVersions != null && supportedVersions.isEmpty() -> return false

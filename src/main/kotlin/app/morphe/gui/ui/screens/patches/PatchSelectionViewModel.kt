@@ -13,6 +13,7 @@ import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_ALIAS
 import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_PASSWORD
 import app.morphe.engine.apk.AndroidArchitectures
 import app.morphe.engine.apk.ApkInspector
+import app.morphe.engine.apk.ApkFormFactor
 import app.morphe.engine.apk.ApkOutputNaming
 import app.morphe.engine.config.EngineConfigRepository
 import app.morphe.engine.model.PatchedAppRecord.PatchedSourceSnapshot
@@ -23,6 +24,8 @@ import app.morphe.engine.patches.PatchRepository
 import app.morphe.engine.patches.PatchResolver
 import app.morphe.engine.patches.SupportedAppCatalog
 import app.morphe.engine.model.PatchMetadata
+import app.morphe.engine.model.forBuild
+import app.morphe.engine.model.formFactorsOf
 import app.morphe.engine.util.Logger
 import app.morphe.gui.data.model.PatchSource
 import app.morphe.gui.data.model.PatchSourceType
@@ -123,6 +126,8 @@ class PatchSelectionViewModel(
     private var autoCleanupTempFiles: Boolean = true
     /** Evidence from the real APK/bundle manifest, not a version-name hint. */
     private var inspectedApkVersionCode: Long? = null
+    // Persisted choices of other builds sharing this package must never be erased.
+    private var otherBuildPatchesByBundle: Map<String, Set<String>> = emptyMap()
 
     private val _uiState = MutableStateFlow(
         PatchSelectionUiState(
@@ -194,7 +199,24 @@ class PatchSelectionViewModel(
             val patchesResult = loadFromAllPaths()
 
             patchesResult.fold(
-                onSuccess = { rawBundles ->
+                onSuccess = { loadedBundles ->
+                    // One source may carry phone patches while another carries TV patches.
+                    // Consider all of them before deciding the real APK build class.
+                    val formFactor = withContext(Dispatchers.IO) {
+                        ApkFormFactor.narrowing(
+                            loadedBundles.flatMap { it.patches }.formFactorsOf(packageName),
+                            File(apkPath),
+                        )
+                    }
+                    val rawBundles = formFactor?.let { build ->
+                        loadedBundles.map { bundle ->
+                            bundle.copy(patches = bundle.patches.mapNotNull { it.forBuild(packageName, build) })
+                        }
+                    } ?: loadedBundles
+                    otherBuildPatchesByBundle = loadedBundles.zip(rawBundles).associate { (original, narrowed) ->
+                        original.bundleId to original.patches.mapTo(mutableSetOf()) { it.name } -
+                            narrowed.patches.mapTo(mutableSetOf()) { it.name }
+                    }
                     Logger.info(
                         "Loaded ${rawBundles.size} bundle(s), " +
                             "${rawBundles.sumOf { it.patches.size }} total patches for $packageName"
@@ -562,13 +584,17 @@ class PatchSelectionViewModel(
                 val patchNamesInBundle = patches.mapTo(mutableSetOf()) { it.name }
                 val scopedOptions = groupedOptions.filterKeys { it in patchNamesInBundle }
 
-                seenPatchesRepository.save(packageName, bundleName, patchNamesInBundle)
+                val otherBuildPatches = otherBuildPatchesByBundle[bundleId].orEmpty()
+                seenPatchesRepository.save(
+                    packageName, bundleName, patchNamesInBundle, keeping = otherBuildPatches,
+                )
                 preferencesRepository.save(
                     sourceName = bundleName,
                     packageName = packageName,
                     enabledPatchNames = enabledNames,
                     disabledPatchNames = disabledNames,
                     options = scopedOptions,
+                    keeping = otherBuildPatches,
                 )
             }
 

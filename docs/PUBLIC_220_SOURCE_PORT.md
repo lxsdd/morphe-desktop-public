@@ -1,5 +1,39 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-11-30 — Beta.12 development candidate: upstream multi-build patch isolation
+
+Upstream Desktop v2.5.0 (build-specific patch presentation, form-factor separation)
+and Patcher v2.7.0 (manifest form-factor detection) were compared with the
+published full Custom beta.11. This is a selective, source-compatible backport
+for the existing qualified Patcher **2.5.0**, not a blind Patcher ABI update.
+
+Changes across real UI and engine paths:
+- Inspect only the actual selected original APK or its unambiguously selected
+  split-archive base manifest, with bounded manifest bytes. Required watch,
+  automotive and TV device features plus TV-only launcher determine the class.
+  Unknown/unsafe/malformed archives do not yield a guessed build; multiple
+  classes must actually be declared across enabled sources before narrowing.
+- Narrow Home patch candidates, interactive patch selection and actual
+  PatchEngine bundle/direct patch execution. Even explicit force-compatibility
+  does not bypass the wrong form-factor exclusion. Keep exact versionCode/ABI,
+  signer, bundle preflight and owner/ADB checks intact.
+- Preserve saved patch selections, per-patch options and already-seen patch names
+  belonging to other builds of the same original package; default saves for a
+  single build still replace its own previous choices. No implicit APK/device/
+  signing/configuration writes added.
+- Add native positive/negative manifest/split/selection/preference regression
+  tests; add explicit public production-path CI guard and exact source manifest.
+  Gradle identifies the next unreleased candidate as **2.2.0-beta.12**.
+
+The official Batch/auto-install feature and Patcher 2.7.0 merge/DEX/API
+migration remain separate review items due to interaction with Custom's
+strict target-device, signature, original-APK retention and split guards.
+No upstream device actions have been ported. No release, merge, private CI or
+hardware actions are part of this source-only candidate. Real Windows GUI/
+original APK/device acceptance remains separate from automated tests.
+
+---
+
 ## 2026-11-30 — Custom 2.2.0-beta.11 source candidate; upstream 2.5 signing correction
 
 The owner's restored manual CHAT writer scope applies only to existing private PR #13 and
