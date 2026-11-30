@@ -16,6 +16,7 @@ class Patcher270MigrationContractTest(unittest.TestCase):
         self.assertIn("workDir = mergeDir,", engine)
         self.assertIn("obbFiles = merged.obbFiles", engine)
         self.assertIn("obbDirToCleanup = File(mergeDir, \"obb\")", engine)
+        self.assertNotIn("cleanupLegacyBundleTmp", engine)
         for value in ("import app.morphe.patcher.dex.BytecodeMode",
                       "useBytecodeMode", "bytecodeMode = config.bytecodeMode"):
             self.assertNotIn(value, engine)

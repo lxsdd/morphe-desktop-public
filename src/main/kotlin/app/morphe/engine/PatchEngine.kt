@@ -310,7 +310,6 @@ object PatchEngine {
                         tempDir.listFiles()?.filter { it.name.startsWith("tmp_") }?.forEach {
                             it.deleteRecursivelyInParallel()
                         }
-                        cleanupLegacyBundleTmp(inputApk)
                     }
                 } else {
                     config.inputApk
@@ -957,17 +956,6 @@ object PatchEngine {
             }
         }
         return true
-    }
-
-    private fun cleanupLegacyBundleTmp(inputApk: File) {
-        runCatching {
-            val parent = inputApk.parentFile ?: return
-            val hex8 = "%08x".format(inputApk.name.hashCode())
-            val prefix = "tmp_$hex8"
-            parent.listFiles()?.filter { file ->
-                file.isDirectory && file.name.startsWith(prefix, ignoreCase = true)
-            }?.forEach { it.deleteRecursivelyInParallel() }
-        }
     }
 
     private class PatchFailedException(message: String, cause: Throwable) : Exception(message, cause)

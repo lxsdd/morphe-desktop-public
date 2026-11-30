@@ -2,6 +2,16 @@
 
 ## 2026-11-30 — Beta.13 Patcher 2.7.0 / ARSCLib API migration (unreleased)
 
+**Corrective safety qualification:** After the first CI run, an old 2.5
+source-contract assertion and one GUI call passing a deleted BytecodeMode
+parameter were identified and fixed. More importantly, the new 2.7
+isolated merge workspace makes obsolete the earlier cleanup of `tmp_<hash>`
+directories **adjacent to the user-provided original APK**. That deletion
+code was removed; a new synthetic negative regression creates a
+source-adjacent sentinel directory, forces a malformed split merge and
+requires the sentinel to survive untouched. No original APK is implicitly
+moved, replaced or deleted.
+
 Source pin: official Morphe Patcher **2.7.0** (released 2026-11-30),
 ARSCLib **e016e76dcc** (matching official Desktop 2.5.0). This is a
 real dependency/API migration, not merely a version-label change.
