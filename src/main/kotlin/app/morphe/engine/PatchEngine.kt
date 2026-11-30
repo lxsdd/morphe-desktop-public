@@ -30,6 +30,7 @@ import app.morphe.engine.util.signWithLegacyFallback
 import app.morphe.engine.workspace.WorkspaceManager
 import app.morphe.patcher.Patcher
 import app.morphe.patcher.PatcherConfig
+import app.morphe.engine.apk.SplitBundleArchiveGuard
 import app.morphe.patcher.apk.ApkMerger
 import app.morphe.patcher.apk.ApkUtils
 import app.morphe.patcher.dex.BytecodeMode
@@ -284,6 +285,10 @@ object PatchEngine {
                     // symlink after it is staged in a different working directory.
                     val inputApk = config.inputApk.absoluteFile
                     val mergedApk = File(tempDir, "${inputApk.nameWithoutExtension}-merged.apk")
+                    // Reject ZIP path traversal, Windows path aliases and
+                    // oversized entry tables before the pinned library can
+                    // merge or extract OBBs from untrusted split archives.
+                    SplitBundleArchiveGuard.validate(inputApk)
                     val stagedBundle = stageSplitBundleInput(inputApk, tempDir)
 
                     try {

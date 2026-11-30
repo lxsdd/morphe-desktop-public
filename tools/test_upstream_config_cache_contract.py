@@ -9,6 +9,8 @@ MULTI = Path("src/main/kotlin/app/morphe/engine/MultiSourceLoader.kt")
 CATALOG = Path("src/main/kotlin/app/morphe/engine/patches/SupportedAppCatalog.kt")
 SOURCES = Path("src/main/kotlin/app/morphe/gui/util/EnabledSourcesLoader.kt")
 EVIDENCE = Path("src/main/kotlin/app/morphe/gui/ui/screens/home/VerifiedUpdateEvidence.kt")
+SPLIT_GUARD = Path("src/main/kotlin/app/morphe/engine/apk/SplitBundleArchiveGuard.kt")
+PATCH_ENGINE = Path("src/main/kotlin/app/morphe/engine/PatchEngine.kt")
 VERSIONS = Path("gradle/libs.versions.toml")
 
 
@@ -21,6 +23,8 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         cls.catalog = CATALOG.read_text(encoding="utf-8")
         cls.loader = SOURCES.read_text(encoding="utf-8")
         cls.evidence = EVIDENCE.read_text(encoding="utf-8")
+        cls.split_guard = SPLIT_GUARD.read_text(encoding="utf-8")
+        cls.patch_engine = PATCH_ENGINE.read_text(encoding="utf-8")
         cls.versions = VERSIONS.read_text(encoding="utf-8")
 
     def test_gui_and_engine_merge_never_truncate_or_replace_corrupt_config(self):
@@ -77,6 +81,29 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         self.assertIn("sources.any { it.checkComplete && it.relevantChanges }", self.evidence)
         self.assertIn("sources.isNotEmpty() && sources.all { it.checkComplete }", self.evidence)
         self.assertIn("info.metadataResolution != UpdateMetadataResolution.READY", self.evidence)
+
+    def test_split_archive_path_guard_before_real_patcher_merger(self):
+        self.assertIn("internal object SplitBundleArchiveGuard", self.split_guard)
+        self.assertIn("ZipFile(file).use { zip ->", self.split_guard)
+        for marker in (
+            "MAX_ENTRIES = 8192",
+            "MAX_PATH_LENGTH = 1024",
+            "part == \"..\"",
+            "part == \".\"",
+            "part.isEmpty()",
+            "seen.add(relative.lowercase(Locale.ROOT))",
+            "entry.isDirectory",
+        ):
+            self.assertIn(marker, self.split_guard)
+        self.assertIn("SplitBundleArchiveGuard.validate(inputApk)", self.patch_engine)
+        self.assertLess(
+            self.patch_engine.index("SplitBundleArchiveGuard.validate(inputApk)"),
+            self.patch_engine.index("val stagedBundle = stageSplitBundleInput(inputApk, tempDir)"),
+        )
+        self.assertLess(
+            self.patch_engine.index("SplitBundleArchiveGuard.validate(inputApk)"),
+            self.patch_engine.index("val merger = ApkMerger("),
+        )
 
     def test_unqualified_2_7_patcher_change_not_silently_mixed_in(self):
         self.assertIn('morphe-patcher = "2.5.0"', self.versions)
