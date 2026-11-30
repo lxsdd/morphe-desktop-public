@@ -231,4 +231,29 @@ class DeviceUpdateAssessmentTest {
         assertTrue(diagnostic(combined.copy(metadataResolution = UpdateMetadataResolution.CHECKING)).isEmpty())
     }
 
+    @Test
+    fun `technical status separates installed APK hash proof from source freshness`() {
+        val history = record(
+            "com.google.android.youtube", "app.morphe.android.youtube", "21.45.82",
+        )
+        val installed = "app.morphe.android.youtube"
+        fun evidence(info: RecallUpdateInfo?, exact: Boolean? = true, pkg: String = installed) =
+            deviceInstalledPatchEvidence(pkg, "21.45.82", history, info, exact)
+
+        assertEquals(DeviceInstalledPatchEvidence.SOURCE_CHANGED, evidence(sources(true)))
+        assertEquals(DeviceInstalledPatchEvidence.SOURCE_CURRENT, evidence(sources(false)))
+        val incomplete = sources(true).copy(sources = sources(true).sources.map {
+            it.copy(metadataKnown = false, checkIncomplete = true)
+        })
+        assertEquals(DeviceInstalledPatchEvidence.SOURCE_UNCHECKED, evidence(incomplete))
+        assertEquals(DeviceInstalledPatchEvidence.SOURCE_UNCHECKED,
+            evidence(sources(false).copy(metadataResolution = UpdateMetadataResolution.UNAVAILABLE)))
+        assertEquals(DeviceInstalledPatchEvidence.INSTALLED_UNVERIFIED, evidence(sources(true), false))
+        assertEquals(DeviceInstalledPatchEvidence.INSTALLED_UNVERIFIED, evidence(sources(true), null))
+        assertEquals(DeviceInstalledPatchEvidence.INSTALLED_UNVERIFIED,
+            evidence(sources(true), true, "com.google.android.youtube"))
+        assertEquals(DeviceInstalledPatchEvidence.INSTALLED_UNVERIFIED,
+            deviceInstalledPatchEvidence(installed, "21.44.528", history, sources(true), true))
+        assertNull(deviceInstalledPatchEvidence(installed, "21.45.82", null, sources(true), true))
+    }
 }

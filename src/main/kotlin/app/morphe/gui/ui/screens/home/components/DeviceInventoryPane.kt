@@ -621,6 +621,41 @@ internal fun DeviceInventoryPane(
                                             color = if (confirmedUpdate) MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
+                                    // Technical identity and current source freshness are
+                                    // separate, independently verified dimensions. A hash
+                                    // match does not imply up-to-date patches.
+                                    if (diagnosticsVisible) {
+                                        val sourceEvidence = deviceInstalledPatchEvidence(
+                                            installedPackageName = row.packageName,
+                                            installedVersion = row.installedVersion,
+                                            history = row.record,
+                                            historicalUpdates = row.record?.let {
+                                                updateInfoByPackage[it.packageName]
+                                            },
+                                            exactBuildVerified = deviceInstalledAppInfo[
+                                                row.packageName
+                                            ]?.exactBuildVerified,
+                                        )
+                                        val sourceText = when (sourceEvidence) {
+                                            DeviceInstalledPatchEvidence.SOURCE_CHANGED ->
+                                                Res.string.device_overview_source_proof_changed
+                                            DeviceInstalledPatchEvidence.SOURCE_CURRENT ->
+                                                Res.string.device_overview_source_proof_current
+                                            DeviceInstalledPatchEvidence.SOURCE_UNCHECKED ->
+                                                Res.string.device_overview_source_proof_unchecked
+                                            DeviceInstalledPatchEvidence.INSTALLED_UNVERIFIED ->
+                                                Res.string.device_overview_source_proof_install_unknown
+                                            null -> null
+                                        }
+                                        sourceText?.let { resource ->
+                                            Text(
+                                                text = stringResource(resource),
+                                                style = MorpheTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                softWrap = true,
+                                            )
+                                        }
+                                    }
                                     Text(stringResource(
                                             Res.string.device_overview_installed_app_version,
                                             row.installedVersion?.let { "v" + it.removePrefix("v") }

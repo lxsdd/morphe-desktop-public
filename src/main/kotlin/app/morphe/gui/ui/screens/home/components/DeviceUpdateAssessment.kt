@@ -31,6 +31,33 @@ private fun exactInstalledHistoryMatches(
     exactBuildVerified == true
 
 /**
+ * A local byte-identical installed APK and current patch-source freshness are
+ * independent claims. This is diagnostic only; no signer or installer authority.
+ * Never display a source assessment for another package or an unverified build.
+ */
+internal enum class DeviceInstalledPatchEvidence {
+    INSTALLED_UNVERIFIED, SOURCE_CURRENT, SOURCE_CHANGED, SOURCE_UNCHECKED,
+}
+
+internal fun deviceInstalledPatchEvidence(
+    installedPackageName: String,
+    installedVersion: String?,
+    history: PatchedAppRecord?,
+    historicalUpdates: RecallUpdateInfo?,
+    exactBuildVerified: Boolean?,
+): DeviceInstalledPatchEvidence? {
+    if (history == null) return null
+    if (!exactInstalledHistoryMatches(
+            installedPackageName, installedVersion, history, historicalUpdates, exactBuildVerified,
+        )) return DeviceInstalledPatchEvidence.INSTALLED_UNVERIFIED
+    return when (verifiedAppUpdates(historicalUpdates).patch) {
+        VerifiedUpdateFact.AVAILABLE -> DeviceInstalledPatchEvidence.SOURCE_CHANGED
+        VerifiedUpdateFact.CURRENT -> DeviceInstalledPatchEvidence.SOURCE_CURRENT
+        VerifiedUpdateFact.UNCHECKED -> DeviceInstalledPatchEvidence.SOURCE_UNCHECKED
+    }
+}
+
+/**
  * The selected target remains tied to its actual patch-compatibility channel.
  * A target offered only by experimental sources must not look like a stable update.
  */

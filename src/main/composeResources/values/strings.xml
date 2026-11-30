@@ -927,6 +927,10 @@
     <string name="device_overview_patches_to_update">Patch updates %1$d</string>
     <string name="device_overview_installed_patches">Installed patches: %1$s</string>
     <string name="device_overview_patch_unverified">Installed patch state unverified</string>
+    <string name="device_overview_source_proof_changed">Patch sources: relevant changes confirmed</string>
+    <string name="device_overview_source_proof_current">Patch sources checked: no relevant changes</string>
+    <string name="device_overview_source_proof_unchecked">Patch sources: check incomplete</string>
+    <string name="device_overview_source_proof_install_unknown">Installed patched APK not byte-verified</string>
     <string name="device_overview_patch_candidate_count">Compatible patches · %1$d sources</string>
     <string name="device_overview_outside_source">No patch source assigned</string>
     <string name="device_overview_installed_app_version">Device: %1$s</string>

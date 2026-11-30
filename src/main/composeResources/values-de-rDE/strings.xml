@@ -892,6 +892,10 @@
     <string name="device_overview_patches_to_update">Patch-Updates %1$d</string>
     <string name="device_overview_installed_patches">Installierte Patches: %1$s</string>
     <string name="device_overview_patch_unverified">Installierter Patchstand ungeprüft</string>
+    <string name="device_overview_source_proof_changed">Patchquellen: relevante Änderungen bestätigt</string>
+    <string name="device_overview_source_proof_current">Patchquellen geprüft: keine relevanten Änderungen</string>
+    <string name="device_overview_source_proof_unchecked">Patchquellen: Prüfung unvollständig</string>
+    <string name="device_overview_source_proof_install_unknown">Installierte Patch-APK nicht bytegenau bestätigt</string>
     <string name="device_overview_patch_candidate_count">Passende Patches · %1$d Quellen</string>
     <string name="device_overview_outside_source">Keine Patchquelle zugeordnet</string>
     <string name="device_overview_installed_app_version">Gerät: %1$s</string>

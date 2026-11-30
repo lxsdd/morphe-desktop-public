@@ -1,5 +1,20 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-11-30 — Device diagnostics: APK identity is not patch freshness (UNRELEASED)
+
+The technical device card now displays source freshness as a separate read-only
+second line: relevant scoped change, checked without relevant change, incomplete
+check, or installed APK not byte-verified. A valid APK hash and a different
+current keystore cannot imply source freshness, and an unverified clone cannot
+inherit another installed package's historical source proof. German/English
+Compose labels and synthetic positive/negative identity regressions included.
+This complements the grouped changelog/build-exact audit in the same drafts.
+No change to signer, installer, ADB, selected sources, APK data or release.
+Owner's published beta.13 is unchanged; new exact public four-part CI required.
+
+---
+
+
 ## 2026-11-30 — Post-beta.13 patch-update evidence repair (UNRELEASED)
 
 User screenshots of 18 relevant installed applications exposed a real missed
