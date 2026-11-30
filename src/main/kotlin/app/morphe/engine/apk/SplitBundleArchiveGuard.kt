@@ -10,7 +10,7 @@ import java.util.Locale
 import java.util.zip.ZipFile
 
 /**
- * Read-only archive entry preflight before the existing 2.5.0 ApkMerger sees a
+ * Read-only archive entry preflight before the Patcher 2.7.0 split merger sees a
  * split bundle. This is an additional safety gate, not a replacement for the
  * patcher's own extraction checks and not an APK signer/owner verification.
  */

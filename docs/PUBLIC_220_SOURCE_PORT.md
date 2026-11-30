@@ -1,5 +1,38 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-11-30 — Beta.13 Patcher 2.7.0 / ARSCLib API migration (unreleased)
+
+Source pin: official Morphe Patcher **2.7.0** (released 2026-11-30),
+ARSCLib **e016e76dcc** (matching official Desktop 2.5.0). This is a
+real dependency/API migration, not merely a version-label change.
+
+The official 2.7.0 library removed BytecodeMode and changed its split
+merging interface. The old CLI --bytecode-mode flag is explicitly gone;
+the stored legacy bytecodeMode field is tolerated without applying it.
+PatchEngine uses ApkMerger.mergeBundle() with an isolated session workDir,
+retains the old Custom SplitBundleArchiveGuard **before staging or extraction**,
+and retains unique original source targeting with no device-based split
+selection, no signer/owner/source-provenance bypass and no silent deletion of
+original APKs. Patcher's shared split extractor adds its own path containment
+checks. Existing independent archive-path/ABI/version-code and signed-bundle
+tests remain in place.
+
+New signed patcher bundle manifest tests check a compatible 2.7 bundle,
+a newer 3.0-required bundle blocked before loading, and a legacy major still
+eligible only for separately gated loading. The real official + community
+source fixtures keep their independent pinned SHA-256 and signer expectations;
+the source CI also asserts the changed APIs and protected release metadata.
+This does not constitute real device, root-mount, signing or Android
+installation acceptance.
+
+Exact 4-job public CI on the **new** HEAD is mandatory. No private CI,
+new branch, merge, distribution, new owner grants, hardware action, release,
+or removal of released beta.11 is implied by these source changes.
+Official Desktop batch/auto-install still requires its own Owner/ADB-guarded
+integration. Version advanced to **2.2.0-beta.13** as an unreleased candidate.
+
+---
+
 ## 2026-11-30 — Beta.12 development candidate: upstream multi-build patch isolation
 
 Upstream Desktop v2.5.0 (build-specific patch presentation, form-factor separation)

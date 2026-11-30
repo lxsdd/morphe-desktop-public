@@ -36,7 +36,6 @@ import app.morphe.patcher.PatcherConfig
 import app.morphe.engine.apk.SplitBundleArchiveGuard
 import app.morphe.patcher.apk.ApkMerger
 import app.morphe.patcher.apk.ApkUtils
-import app.morphe.patcher.dex.BytecodeMode
 import app.morphe.patcher.dex.NoOpDexVerifier
 import app.morphe.patcher.dex.SdkDexVerifier
 import app.morphe.patcher.logging.toMorpheLogger
@@ -128,7 +127,6 @@ object PatchEngine {
         val architecturesToKeep: Set<CpuArchitecture> = emptySet(),
         val tempDir: File? = null,
         val failOnError: Boolean = true,
-        val bytecodeMode: BytecodeMode = BytecodeMode.STRIP_FAST,
         val sdkToolsPath: File? = null,
         val validate: Boolean = false,
         val disablePurge: Boolean = false,
@@ -287,24 +285,24 @@ object PatchEngine {
                     // Official 2.1.1 fix: a relative source must never become a dangling
                     // symlink after it is staged in a different working directory.
                     val inputApk = config.inputApk.absoluteFile
-                    val mergedApk = File(tempDir, "${inputApk.nameWithoutExtension}-merged.apk")
-                    // Reject ZIP path traversal, Windows path aliases and
-                    // oversized entry tables before the pinned library can
-                    // merge or extract OBBs from untrusted split archives.
+                    // Keep the Custom fail-closed archive preflight before Patcher 2.7
+                    // extracts any modules or OBB files. Never infer a different APK.
                     SplitBundleArchiveGuard.validate(inputApk)
                     val stagedBundle = stageSplitBundleInput(inputApk, tempDir)
-
                     try {
                         val merger = ApkMerger(JulLogger.getLogger("app.morphe.patcher.ApkMerger").toMorpheLogger())
-                        merger.merge(
-                            inputFile = stagedBundle,
-                            outputFile = mergedApk,
-                            cleanMetaInf = false,
+                        val mergeDir = File(tempDir, "merge").also { it.mkdirs() }
+                        // Shared 2.7 merger selects the base module and contains ZIP paths.
+                        // Retain every module (device=null), never select a connected device.
+                        val merged = merger.mergeBundle(
+                            bundleFile = stagedBundle,
+                            workDir = mergeDir,
                         )
-                        val obbDir = File(tempDir, "obb")
-                        obbDirToCleanup = obbDir
-                        obbFiles = merger.extractObbFiles(inputApk, obbDir)
+                        mergedApkToCleanup = merged.apk
+                        obbDirToCleanup = File(mergeDir, "obb")
+                        obbFiles = merged.obbFiles
                         if (obbFiles.isNotEmpty()) info("Extracted ${obbFiles.size} OBB file(s) from the bundle")
+                        merged.apk
                     } finally {
                         if (stagedBundle != inputApk) {
                             runCatching { Files.deleteIfExists(stagedBundle.toPath()) }
@@ -314,8 +312,6 @@ object PatchEngine {
                         }
                         cleanupLegacyBundleTmp(inputApk)
                     }
-                    mergedApkToCleanup = mergedApk
-                    mergedApk
                 } else {
                     config.inputApk
                 }
@@ -333,7 +329,6 @@ object PatchEngine {
                 apkFile = actualInputApk,
                 temporaryFilesPath = patcherTempDir,
                 keepArchitectures = config.architecturesToKeep,
-                useBytecodeMode = config.bytecodeMode,
                 fileWorkspacePath = File(tempDir, "workspace").also { it.mkdirs() },
                 verifier = verifier,
                 validate = config.validate,

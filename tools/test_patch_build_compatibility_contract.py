@@ -23,7 +23,9 @@ class BuildCodeContract(unittest.TestCase):
         self.assertIn("filter { it.packageName == packageName }", self.engine)
         self.assertIn("filter { it.version == packageVersion }", self.engine)
         self.assertIn("SplitBundleArchiveGuard.validate", self.engine)
-        self.assertIn("useBytecodeMode = config.bytecodeMode", self.engine)
+        self.assertNotIn("useBytecodeMode =", self.engine)
+        self.assertIn("merger.mergeBundle(", self.engine)
+        self.assertIn("SplitBundleArchiveGuard.validate(inputApk)", self.engine)
 
     def test_unknown_build_never_falsely_qualifies_restricted_patch(self):
         self.assertIn("apkBuildCode != null", self.guard)

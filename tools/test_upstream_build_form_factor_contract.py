@@ -49,13 +49,13 @@ class BuildFormFactorContractTest(unittest.TestCase):
         self.assertIn("existing?.patches.orEmpty().filterKeys { it in keeping }", prefs)
         self.assertIn("sources[sourceName] = (patchNames + previous).sorted()", seen)
 
-    def test_no_patcher_upgrade_or_paid_ci(self):
+    def test_qualified_patcher_270_and_no_paid_ci(self):
         deps = Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
         workflow = Path(".github/workflows/build_pull_request.yml").read_text(encoding="utf-8")
-        self.assertIn('morphe-patcher = "2.5.0"', deps)
+        self.assertIn('morphe-patcher = "2.7.0"', deps)
         self.assertIn("test_upstream_build_form_factor_contract.py", workflow)
         self.assertNotIn("actions/upload-artifact", workflow)
-        self.assertIn("version = 2.2.0-beta.12",
+        self.assertIn("version = 2.2.0-beta.13",
                       Path("gradle.properties").read_text(encoding="utf-8"))
 
 if __name__ == "__main__":
