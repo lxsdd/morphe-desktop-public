@@ -1,5 +1,26 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-11-30 — Custom 2.2.0-beta.11 source candidate; upstream 2.5 signing correction
+
+The owner's restored manual CHAT writer scope applies only to existing private PR #13 and
+public source mirror PR #50. The 2.5.0 upstream fix f23031b is selectively ported:
+an explicitly empty custom keystore entry password is preserved by EngineConfig and
+by SigningSection verification/export. Default generated keystore credentials are not
+changed. The exact source also adds Kotlin positive/negative regressions and advances
+both repositories' Gradle version to 2.2.0-beta.11 for a future monotonic Windows beta.
+
+Patcher remains pinned at 2.5.0; upstream 2.7.0 split/ABI/runtime changes and
+new upstream batch/auto-install/self-updater are NOT blindly imported. Existing
+device, owner, signer, bundle, fallback, source-provenance and force guards remain
+unchanged. No real keystores/APKs/devices or user files were touched.
+
+Qualification status at source preparation: **PENDING exact new public 4-job CI**,
+private/public exact src blob parity, owner's Windows runtime acceptance and
+distinct owner release approval. No private CI, merge, tag, artifact upload,
+release or cleanup was authorized by this source-only step.
+
+---
+
 ## 2026-11-16 — complete Custom beta.6: unified update proofs and readable status UX
 
 Owner-approved source implementation only; release NOT approved. Public remains

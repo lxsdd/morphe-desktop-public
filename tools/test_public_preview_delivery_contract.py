@@ -226,5 +226,28 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
             {"tag_name": "custom-v2.2.0-rc.99-123456789abc", "draft": False}
         ]))
 
+
+    def test_explicit_empty_keystore_entry_password_matches_upstream_250(self):
+        # A supplied empty entry password is NOT the same as an omitted default.
+        config = pathlib.Path(
+            "src/main/kotlin/app/morphe/engine/config/EngineConfig.kt"
+        ).read_text(encoding="utf-8")
+        signing = pathlib.Path(
+            "src/main/kotlin/app/morphe/gui/ui/components/settings/SigningSection.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("password = keystoreEntryPassword,", config)
+        self.assertNotIn("password = keystoreEntryPassword.ifEmpty", config)
+        inspect = signing.split("KeystoreService.shared.inspectKeystore(", 1)[1].split(")", 1)[0]
+        self.assertIn("localEntryPassword", inspect)
+        self.assertNotIn("localEntryPassword.ifEmpty", inspect)
+        exporting = signing.split("val details = ApkUtils.KeyStoreDetails(", 1)[1].split(")", 1)[0]
+        self.assertIn("localEntryPassword", exporting)
+        self.assertNotIn("localEntryPassword.ifEmpty", exporting)
+        # Existing default credentials for newly generated keystores are unchanged.
+        self.assertIn(
+            "entryPassword = localEntryPassword.ifEmpty { DEFAULT_KEYSTORE_PASSWORD }",
+            signing,
+        )
+
 if __name__ == "__main__":
     unittest.main()
