@@ -43,6 +43,7 @@ data class PatchMetadata(
         packageName: String,
         versionName: String? = null,
         includeExperimental: Boolean = true,
+        versionCode: Long? = null,
     ): Boolean {
         return compatiblePackages.any { pkg ->
             pkg.name == packageName && (
@@ -50,7 +51,15 @@ data class PatchMetadata(
                 (pkg.versions.isEmpty() && pkg.experimentalVersions.isEmpty()) ||
                 pkg.versions.contains(versionName) ||
                 (includeExperimental && pkg.experimentalVersions.contains(versionName))
-            )
+            ) && run {
+                // A build-restricted version must have the APK's actual code.
+                // Unknown code never proves support; empty codes are unrestricted.
+                val codes = versionName?.let {
+                    pkg.versionBuildCodes[it.removePrefix("v")] ?: pkg.versionBuildCodes[it]
+                }
+                codes == null || codes.isEmpty() ||
+                    (versionCode != null && codes.any { it.toLong() == versionCode })
+            }
         }
     }
 }

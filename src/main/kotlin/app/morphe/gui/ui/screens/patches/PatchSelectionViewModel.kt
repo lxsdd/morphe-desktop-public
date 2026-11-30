@@ -121,6 +121,8 @@ class PatchSelectionViewModel(
 
     private var defaultOutputDirectory: String? = null
     private var autoCleanupTempFiles: Boolean = true
+    /** Evidence from the real APK/bundle manifest, not a version-name hint. */
+    private var inspectedApkVersionCode: Long? = null
 
     private val _uiState = MutableStateFlow(
         PatchSelectionUiState(
@@ -179,6 +181,15 @@ class PatchSelectionViewModel(
                     if (it == patchesFilePath) actualPatchesFilePath else it
                 }
             }
+
+            // Build-specific patches may be selected only if the real APK
+            // manifest agrees with the selected package and version.
+            val inspection = withContext(Dispatchers.IO) {
+                ApkInspector.inspect(File(apkPath))
+            }
+            inspectedApkVersionCode = inspection
+                ?.takeIf { it.packageName == packageName && (apkVersion.isBlank() || it.versionName == apkVersion) }
+                ?.versionCode?.toLong()
 
             val patchesResult = loadFromAllPaths()
 
@@ -306,13 +317,15 @@ class PatchSelectionViewModel(
     }
 
     fun isPatchCompatible(patch: PatchMetadata): Boolean =
-        patch.isUniversal || patch.isCompatibleWith(packageName, apkVersion.ifBlank { null })
+        patch.isUniversal || patch.isCompatibleWith(
+            packageName, apkVersion.ifBlank { null }, versionCode = inspectedApkVersionCode,
+        )
 
     fun compatiblePatchCount(bundle: BundlePatches): Int =
         compatiblePatchCount(bundle.patches)
 
     fun compatiblePatchCount(patches: List<PatchMetadata>): Int =
-        patches.count { !it.isUniversal && it.isCompatibleWith(packageName, apkVersion.ifBlank { null }) }
+        patches.count { !it.isUniversal && isPatchCompatible(it) }
 
     private fun computeBundleDefaults(bundle: BundlePatches, hasAnyCompatibleBundle: Boolean): Set<String> {
         return if (apkVersion.isNotBlank() && hasAnyCompatibleBundle) {

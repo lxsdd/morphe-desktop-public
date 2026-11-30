@@ -17,6 +17,7 @@ EXTRA = {
     "tools/test_home_scrolling_contract.py",
     "tools/test_source_release_discovery_contract.py",
     "tools/test_upstream_config_cache_contract.py",
+    "tools/test_patch_build_compatibility_contract.py",
     ".github/workflows/build_pull_request.yml",
     ".github/workflows/public_preview_delivery.yml",
 }

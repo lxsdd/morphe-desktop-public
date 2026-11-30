@@ -346,6 +346,7 @@ object PatchEngine {
             Patcher(patcherConfig).use { patcher ->
                 val packageName = patcher.context.packageMetadata.packageName
                 val packageVersion = patcher.context.packageMetadata.versionName
+                val packageVersionCode = patcher.context.packageMetadata.versionCode.toLongOrNull()
 
                 currentCoroutineContext().ensureActive()
 
@@ -466,6 +467,7 @@ object PatchEngine {
                             patches = lb.patches,
                             packageName = packageName,
                             packageVersion = packageVersion,
+                            packageVersionCode = packageVersionCode,
                             enabledNames = effectiveEnabledNames,
                             enabledIndices = scope.enabledPatchIndices,
                             disabledNames = effectiveDisabledNames,
@@ -510,6 +512,7 @@ object PatchEngine {
                         patches = config.patches,
                         packageName = packageName,
                         packageVersion = packageVersion,
+                        packageVersionCode = packageVersionCode,
                         enabledPatches = config.enabledPatches,
                         disabledPatches = config.disabledPatches,
                         exclusiveMode = config.exclusiveMode,
@@ -822,6 +825,7 @@ object PatchEngine {
         patches: Set<Patch>,
         packageName: String,
         packageVersion: String,
+        packageVersionCode: Long?,
         enabledNames: Set<String>,
         enabledIndices: Set<Int>,
         disabledNames: Set<String>,
@@ -838,7 +842,7 @@ object PatchEngine {
         patches.withIndex().forEach patchLoop@{ (i, patch) ->
             val patchName = patch.name ?: return@patchLoop
             val patchNameLower = patchName.lowercase()
-            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, force, log)) {
+            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, force, log)) {
                 return@patchLoop
             }
 
@@ -871,6 +875,7 @@ object PatchEngine {
         patches: Set<Patch>,
         packageName: String,
         packageVersion: String,
+        packageVersionCode: Long?,
         enabledPatches: Set<String>,
         disabledPatches: Set<String>,
         exclusiveMode: Boolean,
@@ -884,7 +889,7 @@ object PatchEngine {
             val patchName = patch.name ?: return@patchLoop
             val patchNameLower = patchName.lowercase()
 
-            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, forceCompatibility, log)) {
+            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, forceCompatibility, log)) {
                 return@patchLoop
             }
 
@@ -909,6 +914,7 @@ object PatchEngine {
         patchName: String,
         packageName: String,
         packageVersion: String,
+        packageVersionCode: Long?,
         force: Boolean,
         log: (String) -> Unit,
     ): Boolean {
@@ -921,6 +927,19 @@ object PatchEngine {
                     log("Skipping \"$patchName\": incompatible with $packageName $packageVersion")
                     return false
                 }
+            }
+        }
+        // The Patcher 2.5 selector only considers version names. Use the
+        // signed source's exact per-build declaration before running a patch.
+        if (!force) {
+            val matchingCodes = patch.compatibility.orEmpty()
+                .filter { it.packageName == packageName }
+                .flatMap { it.targets }
+                .filter { it.version == packageVersion }
+                .map { target -> target.versionCodes?.values?.toSet() }
+            if (!matchesDeclaredBuildCodes(matchingCodes, packageVersionCode)) {
+                log("Skipping \"$patchName\": incompatible build code for $packageName $packageVersion")
+                return false
             }
         }
         return true
