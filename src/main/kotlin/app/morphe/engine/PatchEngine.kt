@@ -189,7 +189,8 @@ object PatchEngine {
         config: Config,
         outputApk: File,
         retainedOriginals: File = MorpheData.originalApksDir,
-    ): String? = try {
+    ): String? {
+        return try {
         val target = outputApk.toPath()
         if (Files.isSymbolicLink(target)) return "Refusing patched APK output through a symbolic link"
         if (Files.isDirectory(target)) return "Refusing patched APK output over a directory"
@@ -221,6 +222,7 @@ object PatchEngine {
         null
     } catch (e: Exception) {
         "Could not safely verify the patched APK output destination: ${e.message ?: e::class.simpleName}"
+    }
     }
 
     /**
