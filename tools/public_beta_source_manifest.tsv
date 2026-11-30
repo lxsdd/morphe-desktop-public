@@ -235,7 +235,7 @@ c2895be80c511db29693436e70d72c805c42144b	src/main/kotlin/app/morphe/engine/optio
 f2439d6a2519afe55f8b293d9209be833c17d063	src/main/kotlin/app/morphe/engine/OriginalApkStore.kt
 343cbd894ff82abf4955c4dc016999ad884ca83f	src/main/kotlin/app/morphe/engine/PatchBuildCodeCompatibility.kt
 fa875c040c331cf65227e8b42c396a06f236805c	src/main/kotlin/app/morphe/engine/PatchedAppStore.kt
-44302c2ec5e176df715f1ebaf47c1e68feca364b	src/main/kotlin/app/morphe/engine/PatchEngine.kt
+7a962e98aadc534e314a253fc96a936f15720829	src/main/kotlin/app/morphe/engine/PatchEngine.kt
 89cb21b23c9f3351395a001f7590af205c0c1c97	src/main/kotlin/app/morphe/engine/PatcherCompatibility.kt
 0b8dd455a03f44cac24e3fd8c474f85693071231	src/main/kotlin/app/morphe/engine/patches/AppVersionResolver.kt
 54b144c38ac728ab2b55c5b44e0a61a6419dafbe	src/main/kotlin/app/morphe/engine/patches/GitHubPatchSource.kt
@@ -256,6 +256,7 @@ f42d017d4e994bddd716237c37ab54a1f95a81d5	src/main/kotlin/app/morphe/engine/Patch
 75d32a2b878e48e0671601d25177f49bf6b0e7dd	src/main/kotlin/app/morphe/engine/PlatformCheck.kt
 82cf2aa1913b95ba261ee5acb7b32256790d0646	src/main/kotlin/app/morphe/engine/PlatformDetector.kt
 85c63f29e71bcd1ec554860a27fa55a214b5edba	src/main/kotlin/app/morphe/engine/RunningPatchWatch.kt
+49676d88d19c4c4bc31628a58ae0db1d4bec0d4a	src/main/kotlin/app/morphe/engine/SafeApkPublisher.kt
 18fb9321c0730770710ac26dd8d40772ad01a08a	src/main/kotlin/app/morphe/engine/ThrowableMessages.kt
 8291ea9c4ddeec300e45064fe63f84c7e272ee21	src/main/kotlin/app/morphe/engine/UpdateChecker.kt
 9d38deb13c4cba8bc09fcedb33cb97663e9ab13e	src/main/kotlin/app/morphe/engine/util/AdbManager.kt
@@ -595,6 +596,7 @@ f58f390d4fda34d06b51f1126a26ad812e72e300	src/test/kotlin/app/morphe/engine/patch
 044f7150476d146b57e20a4468953afc137f5bc3	src/test/kotlin/app/morphe/engine/patches/SourceReleaseDiscoveryTest.kt
 c826603a8606a3c37040963e205a290ce24ff57e	src/test/kotlin/app/morphe/engine/patches/SupportedAppCatalogTest.kt
 debe7b6cc102e21e61982daecbc8e5c903daeb50	src/test/kotlin/app/morphe/engine/PatchOutputPathGuardTest.kt
+9391d0df2653d341f567db7030869665a5c92e9b	src/test/kotlin/app/morphe/engine/SafeApkPublisherTest.kt
 87d0d95059334f9463dee0c2c9ef1a764c1f4ba2	src/test/kotlin/app/morphe/engine/SplitBundleStagingTest.kt
 c45ce137a86b73da44c824c4869c4236aaa97e06	src/test/kotlin/app/morphe/engine/util/ExplicitAdbTargetGuardTest.kt
 cc9f28a27905bf27800c4ce031a91757f0295dd7	src/test/kotlin/app/morphe/engine/util/InstalledPackageSnapshotTest.kt

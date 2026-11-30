@@ -259,6 +259,19 @@ object PatchEngine {
             )
         }
 
+        // Check the selected file bytes and current output identity at the start
+        // of this patch run; verify them again before publishing the result.
+        val outputPublisher = try {
+            SafeApkPublisher.prepare(config, finalOutputApk)
+        } catch (e: Exception) {
+            val reason = "Cannot safely prepare patched APK output: ${e.message ?: e::class.simpleName}"
+            return@withContext Result(
+                success = false, outputPath = finalOutputApk.absolutePath,
+                packageName = "", packageVersion = "",
+                failureReason = reason, failureDetail = reason,
+            )
+        }
+
         // Verify custom keystore exists before starting.
         if (!config.unsigned && config.keystoreDetails != null &&
             config.keystoreDetails.keyStore != MorpheData.defaultKeystoreFile
@@ -743,9 +756,19 @@ object PatchEngine {
                     }
                 }
 
-                finalOutputApk.parentFile?.mkdirs()
-                // A move is a rename on the same drive and falls back to copy and delete across drives
-                Files.move(rebuiltApk.toPath(), finalOutputApk.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                // The final output is staged beside its destination and published
+                // only after re-verifying unchanged originals, selected bundles,
+                // existing output identity and signer inputs. Never truncate in place.
+                try {
+                    outputPublisher.publish(rebuiltApk)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@withContext earlyResult(
+                        "Could not safely save patched APK: ${e.message ?: e::class.simpleName}",
+                        e.toString(),
+                    )
+                }
                 info("Saved to ${finalOutputApk.absolutePath}")
 
                 val isSuccess = !config.failOnError || failedPatches.isEmpty()
