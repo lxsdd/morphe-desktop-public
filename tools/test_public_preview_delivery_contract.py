@@ -127,14 +127,14 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertIn("experimentalReleasesAreSearchableFromTheStableTab", tests)
         self.assertIn("missingPinnedReleaseIsNotSilentlyReplaced", tests)
 
-    def test_beta10_zip_checksum_readback_precedes_one_time_retirement(self):
+    def test_beta13_zip_checksum_readback_precedes_exact_retirement(self):
         self.assertIn("gh release create", self.source)
         self.assertIn("--prerelease", self.source)
         self.assertIn("gh release download", self.source)
         self.assertIn("Published ZIP bytes do not match", self.source)
         self.assertIn("Published checksum manifest mismatch", self.source)
-        self.assertIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.10')", self.source)
-        self.assertNotIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.9')", self.source)
+        self.assertIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.13')", self.source)
+        self.assertNotIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.10')", self.source)
         self.assertIn("gh release delete $item.Tag --repo $repo --cleanup-tag --yes", self.source)
         self.assertEqual(1, self.source.count("gh release delete $item.Tag"))
         self.assertLess(self.source.index('Published checksum manifest mismatch'),
@@ -145,21 +145,33 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertNotIn("git push", self.source)
         self.assertNotIn("gh pr merge", self.source)
 
-    def test_beta10_retirement_is_exact_beta9_only_and_fails_closed(self):
-        self.assertIn("custom-v2.2.0-beta.9-1be9ee4280bc", self.source)
-        self.assertIn("Id = 455839531", self.source)
-        self.assertIn("Source = '1be9ee4280bc49892e3ed3d350e8a09c97bf63de'", self.source)
-        self.assertIn("Digest = 'sha256:f64d6ac0536e8fcf5648216bd32697be8cde867a7afc78636985aba85b12ca34'", self.source)
-        self.assertEqual(1, self.source.count("@{ Tag = 'custom-v2.2.0-beta."))
+    def test_beta13_retirement_targets_exactly_beta10_and_beta11_and_fails_closed(self):
+        items = (
+            ("custom-v2.2.0-beta.10-31eabb5f0495", "456113435",
+             "31eabb5f04952c6f8e1bc9da3152160b3e58a68b",
+             "sha256:b37b5b8803abaf87500c73e8a1c42556d84a7a3dfd709275089238aa74584439"),
+            ("custom-v2.2.0-beta.11-545484074059", "463639468",
+             "545484074059d0d20eebf5240befdc53ef73e1c4",
+             "sha256:cc4e55e44b07c3e944105be176cb4eb15f6f025df2b99af74165355be128b474"),
+        )
+        for tag, release_id, source, digest in items:
+            self.assertIn("Tag = '" + tag + "'", self.source)
+            self.assertIn("Id = " + release_id, self.source)
+            self.assertIn("Source = '" + source + "'", self.source)
+            self.assertIn("Digest = '" + digest + "'", self.source)
+        self.assertEqual(2, self.source.count("@{ Tag = 'custom-v2.2.0-beta."))
+        self.assertNotIn("custom-v2.2.0-beta.9-1be9ee4280bc", self.source)
+        self.assertIn("if ($live.Count -ne 3)", self.source)
+        self.assertIn("if ($after.Count -ne 1", self.source)
         self.assertIn("Unexpected total public release inventory", self.source)
-        self.assertIn("Beta.10 owner label or PR SHA changed before retirement", self.source)
-        self.assertIn("Verified beta.10 release missing or its exact source changed", self.source)
-        self.assertIn("Newly published beta.10 asset digest differs", self.source)
+        self.assertIn("Beta.13 owner label or PR SHA changed before retirement", self.source)
+        self.assertIn("Verified beta.13 release missing or its exact source changed", self.source)
+        self.assertIn("Newly published beta.13 asset digest differs", self.source)
         self.assertIn("Unexpected older full-beta release count", self.source)
         self.assertIn("-[0-9a-f]{12}$' -and", self.source)
         self.assertIn("$record[0].target_commitish -ne $item.Source", self.source)
         self.assertIn("digest differs; refuse retirement", self.source)
-        self.assertIn("Latest verified beta.10 release not preserved", self.source)
+        self.assertIn("Latest verified beta.13 release not preserved", self.source)
         self.assertIn("github.actor == github.repository_owner", self.source)
         self.assertIn("gh release delete $item.Tag --repo $repo --cleanup-tag --yes", self.source)
 
