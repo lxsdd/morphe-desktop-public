@@ -7,6 +7,7 @@ ENGINE = Path("src/main/kotlin/app/morphe/engine/config/EngineConfigRepository.k
 GUI = Path("src/main/kotlin/app/morphe/gui/data/repository/ConfigRepository.kt")
 MULTI = Path("src/main/kotlin/app/morphe/engine/MultiSourceLoader.kt")
 CATALOG = Path("src/main/kotlin/app/morphe/engine/patches/SupportedAppCatalog.kt")
+SOURCES = Path("src/main/kotlin/app/morphe/gui/util/EnabledSourcesLoader.kt")
 EVIDENCE = Path("src/main/kotlin/app/morphe/gui/ui/screens/home/VerifiedUpdateEvidence.kt")
 VERSIONS = Path("gradle/libs.versions.toml")
 
@@ -18,6 +19,7 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         cls.gui = GUI.read_text(encoding="utf-8")
         cls.multi = MULTI.read_text(encoding="utf-8")
         cls.catalog = CATALOG.read_text(encoding="utf-8")
+        cls.loader = SOURCES.read_text(encoding="utf-8")
         cls.evidence = EVIDENCE.read_text(encoding="utf-8")
         cls.versions = VERSIONS.read_text(encoding="utf-8")
 
@@ -60,6 +62,11 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         ):
             self.assertIn(marker, self.multi)
         self.assertIn("MultiSourceLoader.cachedMetadata(patchFile)", self.catalog)
+        self.assertIn("val indexedMetadata = loaded.perSource.map { src ->", self.loader)
+        self.assertIn("src to MultiSourceLoader.metadataOf(src)", self.loader)
+        self.assertIn("src.patches.zip(metadata)", self.loader)
+        self.assertIn("loaded.allPatches.map { metadataByPatch.getValue(it) }", self.loader)
+        self.assertNotIn("src.sourceId to src.patches.map { it.toMetadata() }", self.loader)
         self.assertIn("source.isSuccess && it.patches === source.patches", self.multi)
         self.assertLess(
             self.multi.index("PatcherCompatibility.incompatibilityMessage(input.patchFile)"),

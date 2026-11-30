@@ -191,11 +191,19 @@ object EnabledSourcesLoader {
             MultiSourceLoader.load(inputs)
         }
 
-        val unionPatches = loaded.allPatches.map { it.toMetadata() }
+        // Convert each successfully loaded source once, then reuse that
+        // exact metadata both in the per-source UI and in the deduplicated
+        // union. Keep Patch equality as the union's identity, not equality
+        // of UI-facing PatchMetadata objects.
+        val indexedMetadata = loaded.perSource.map { src ->
+            src to MultiSourceLoader.metadataOf(src)
+        }
         val patchesBySource: Map<String, List<PatchMetadata>> =
-            loaded.perSource.associate { src ->
-                src.sourceId to src.patches.map { it.toMetadata() }
-            }
+            indexedMetadata.associate { (src, metadata) -> src.sourceId to metadata }
+        val metadataByPatch = indexedMetadata
+            .flatMap { (src, metadata) -> src.patches.zip(metadata) }
+            .toMap()
+        val unionPatches = loaded.allPatches.map { metadataByPatch.getValue(it) }
 
         Result(
             resolved = resolved,
