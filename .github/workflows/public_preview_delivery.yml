@@ -206,7 +206,7 @@ jobs:
             'Full application source parity and exact current version must be qualified before distribution.',
             "Source SHA: $env:EXACT_SHA", "JAR SHA256: $jarHash", "ZIP SHA256: $zipHash",
             'Exact public 3-OS native CI and Windows regression were required before publishing.',
-            'Only the previously released full public beta.9 is retired under the owner-approved beta.10 cleanup after ZIP readback; private rollback/drafts and historic source-only tags remain untouched.'
+            'With the owner-approved beta.13 release, ONLY full public beta.10 and beta.11 releases are retired after verified ZIP readback; private rollback/drafts and other tags remain untouched.'
           ) | Set-Content -LiteralPath $notes -Encoding utf8
           & gh release create $env:RELEASE_TAG $zip (Join-Path $dist 'SHA256SUMS.txt') --repo $repo --target $env:EXACT_SHA --title "Morphe Desktop Custom full - $env:RELEASE_VERSION ($env:SHORT_SHA)" --notes-file $notes --prerelease
           if ($LASTEXITCODE -ne 0) { throw 'Owner-approved public release creation failed' }
@@ -221,18 +221,19 @@ jobs:
           $sums = Get-Content -LiteralPath (Join-Path $readback 'SHA256SUMS.txt') -Raw
           if (-not $sums.Contains("$actual  $zipName")) { throw 'Published checksum manifest mismatch' }
           Write-Host "PUBLIC_PREVIEW=PASS SOURCE_SHA=$env:EXACT_SHA ZIP_SHA256=$actual JAR_SHA256=$jarHash READBACK=PASS"
-          # ONE-TIME owner's beta.10 approval: retire ONLY the one exact
-          # previously published public beta.9 release AFTER downloaded beta.10
+          # ONE-TIME owner's beta.13 approval: retire ONLY the one exact
+          # previously published public beta.10 and beta.11 releases AFTER downloaded beta.13
           # ZIP, its manifest, and GitHub asset digest are verified.
           # No automatic cleanup on subsequent releases; no private state touched.
-          if ($env:RELEASE_VERSION -eq '2.2.0-beta.10') {
+          if ($env:RELEASE_VERSION -eq '2.2.0-beta.13') {
             $retire = @(
-              @{ Tag = 'custom-v2.2.0-beta.9-1be9ee4280bc'; Id = 455839531; Source = '1be9ee4280bc49892e3ed3d350e8a09c97bf63de'; Digest = 'sha256:f64d6ac0536e8fcf5648216bd32697be8cde867a7afc78636985aba85b12ca34' }
+              @{ Tag = 'custom-v2.2.0-beta.10-31eabb5f0495'; Id = 456113435; Source = '31eabb5f04952c6f8e1bc9da3152160b3e58a68b'; Digest = 'sha256:b37b5b8803abaf87500c73e8a1c42556d84a7a3dfd709275089238aa74584439' },
+              @{ Tag = 'custom-v2.2.0-beta.11-545484074059'; Id = 463639468; Source = '545484074059d0d20eebf5240befdc53ef73e1c4'; Digest = 'sha256:cc4e55e44b07c3e944105be176cb4eb15f6f025df2b99af74165355be128b474' }
             )
             $liveJson = & gh api "repos/$repo/releases?per_page=100"
             if ($LASTEXITCODE -ne 0) { throw 'Cannot read release inventory before retirement' }
             $live = @($liveJson | ConvertFrom-Json)
-            if ($live.Count -ne 2) {
+            if ($live.Count -ne 3) {
               throw 'Unexpected total public release inventory; refuse retirement'
             }
             $currentPr = & gh api "repos/$repo/pulls/$env:PR_NUMBER" | ConvertFrom-Json
@@ -240,17 +241,17 @@ jobs:
                 $currentPr.state -ne 'open' -or
                 $currentPr.head.sha -ne $env:EXACT_SHA -or
                 @($currentPr.labels | ForEach-Object { $_.name }) -notcontains $env:APPROVAL_LABEL) {
-              throw 'Beta.10 owner label or PR SHA changed before retirement'
+              throw 'Beta.13 owner label or PR SHA changed before retirement'
             }
             $newRelease = @($live | Where-Object { $_.tag_name -eq $env:RELEASE_TAG })
             if ($newRelease.Count -ne 1 -or $newRelease[0].draft -or
                 -not $newRelease[0].prerelease -or
                 $newRelease[0].target_commitish -ne $env:EXACT_SHA) {
-              throw 'Verified beta.10 release missing or its exact source changed; refuse retirement'
+              throw 'Verified beta.13 release missing or its exact source changed; refuse retirement'
             }
             $newZip = @($newRelease[0].assets | Where-Object { $_.name -eq $zipName })
             if ($newZip.Count -ne 1 -or $newZip[0].digest -ne "sha256:$actual") {
-              throw 'Newly published beta.10 asset digest differs from verified download'
+              throw 'Newly published beta.13 asset digest differs from verified download'
             }
             $oldFull = @($live | Where-Object {
               $_.tag_name -match '^custom-v\d+\.\d+\.\d+-(?:beta|rc)\.\d+-[0-9a-f]{12}$' -and
@@ -281,7 +282,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not verify retirement readback' }
             $after = @($afterJson | ConvertFrom-Json)
             if ($after.Count -ne 1 -or
-                @($after | Where-Object { $_.tag_name -eq $retire[0].Tag }).Count -ne 0) {
+                @($after | Where-Object { $_.tag_name -in @($retire | ForEach-Object { $_.Tag }) }).Count -ne 0) {
               throw 'Unexpected remaining public release after retirement'
             }
             $kept = @($after | Where-Object { $_.tag_name -eq $env:RELEASE_TAG })
@@ -290,7 +291,7 @@ jobs:
                 @($kept[0].assets | Where-Object {
                   $_.name -eq $zipName -and $_.digest -eq "sha256:$actual"
                 }).Count -ne 1) {
-              throw 'Latest verified beta.10 release not preserved during retirement'
+              throw 'Latest verified beta.13 release not preserved during retirement'
             }
             Write-Host "PUBLIC_OLDER_RELEASE_RETIREMENT=PASS COUNT=$($retire.Count) LATEST=$env:RELEASE_TAG"
           }
