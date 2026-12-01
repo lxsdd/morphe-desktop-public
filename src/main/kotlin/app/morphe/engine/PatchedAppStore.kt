@@ -32,6 +32,8 @@ class PatchedAppStore(
 
     private val mutex = Mutex()
     private var cache: List<PatchedAppRecord>? = null
+    /** Exact disk text observed with [cache]; stale writers must not overwrite it. */
+    private var loadedDiskText: String? = null
 
     private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -75,17 +77,30 @@ class PatchedAppStore(
         cache?.let { return it }
         // Never interpret unreadable or damaged history as a new empty store:
         // an ensuing upsert/delete could permanently overwrite user provenance.
-        val records = if (file.exists()) {
+        val diskText = try {
+            if (file.exists()) file.readText() else null
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "Patched-app history cannot be read; original file preserved at ${file.absolutePath}.",
+                e,
+            )
+        }
+        val records = if (diskText != null) {
             try {
-                json.decodeFromString<StoreFile>(file.readText()).records
+                val stored = json.decodeFromString<StoreFile>(diskText)
+                require(stored.version == SCHEMA_VERSION) {
+                    "Unsupported patched-app history schema ${stored.version}; expected $SCHEMA_VERSION"
+                }
+                stored.records
             } catch (e: Exception) {
                 throw IllegalStateException(
-                    "Patched-app history is unreadable; original file preserved at ${file.absolutePath}. " +
-                        "Restore or inspect it before modifying patch history.",
+                    "Patched-app history is damaged or uses an unsupported schema; " +
+                        "original file preserved at ${file.absolutePath}.",
                     e,
                 )
             }
         } else emptyList()
+        loadedDiskText = diskText
         cache = records
         return records
     }
@@ -98,6 +113,15 @@ class PatchedAppStore(
         val tmp = Files.createTempFile(parent, "${file.name}.", ".tmp")
         try {
             Files.writeString(tmp, content)
+            // Prevent the common lost-update case when two desktop instances
+            // loaded the same history before either subsequently wrote it.
+            // This does not claim a cross-process atomic lock against races.
+            val currentDiskText = if (file.exists()) file.readText() else null
+            if (currentDiskText != loadedDiskText) {
+                throw ConcurrentModificationException(
+                    "Patched-app history changed outside this store; reload it before saving."
+                )
+            }
             try {
                 Files.move(
                     tmp, file.toPath(),
@@ -107,6 +131,7 @@ class PatchedAppStore(
                 // Do not retry arbitrary I/O, permission or collision failures.
                 Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            loadedDiskText = content
             cache = records
         } finally {
             runCatching { Files.deleteIfExists(tmp) }

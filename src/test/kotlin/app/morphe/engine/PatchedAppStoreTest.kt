@@ -118,4 +118,43 @@ class PatchedAppStoreTest {
         assertEquals("do not overwrite", neighbor.readText())
         assertEquals("com.a", newStore().getAll().single().packageName)
     }
+    @Test
+    fun `parallel store instances cannot silently overwrite one another's updates`() = runBlocking {
+        val first = newStore()
+        first.upsert(record("com.original"))
+        val second = newStore()
+        second.upsert(record("com.other"))
+        assertFailsWith<java.util.ConcurrentModificationException> {
+            first.upsert(record("com.stale"))
+        }
+        assertEquals(
+            setOf("com.original", "com.other"),
+            newStore().getAll().map { it.packageName }.toSet(),
+        )
+    }
+
+    @Test
+    fun `unsupported future history schema is preserved instead of downgraded`() = runBlocking {
+        newStore().upsert(record("com.a"))
+        val original = storeFile.readText()
+        val future = original.replaceFirst("\"version\": 1", "\"version\": 999")
+        assertTrue(future != original)
+        storeFile.writeText(future)
+        val store = newStore()
+        assertFailsWith<IllegalStateException> { store.getAll() }
+        assertFailsWith<IllegalStateException> { store.upsert(record("com.b")) }
+        assertEquals(future, storeFile.readText())
+    }
+
+    @Test
+    fun `history created after one instance loaded empty is not replaced`() = runBlocking {
+        val stale = newStore()
+        assertTrue(stale.getAll().isEmpty())
+        val fresh = newStore()
+        fresh.upsert(record("com.new"))
+        assertFailsWith<java.util.ConcurrentModificationException> {
+            stale.upsert(record("com.other"))
+        }
+        assertEquals("com.new", newStore().getAll().single().packageName)
+    }
 }

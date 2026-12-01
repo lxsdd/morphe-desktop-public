@@ -1,9 +1,27 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-12-01 — History audit follow-up: stale writers and forward schema (UNRELEASED)
+
+Additional original-code review found that two simultaneous desktop instances
+could load the same patch history and then silently overwrite each other's
+later entries; a future serialized schema version could also be downgraded by
+an older program due to ignoreUnknownKeys. A history store now retains the exact
+successfully decoded source text and rejects a write if the on-disk text changed
+since that load; after a successful atomic move the reference advances.
+Unknown schema versions refuse reads/writes rather than losing fields.
+Positive/negative Kotlin regressions cover two competing stores, an externally
+created history after an empty load and future-version JSON. This is optimistic
+fail-closed protection, NOT a claim of fully atomic cross-process file locking
+against simultaneous writes between compare and rename. Other original APK,
+signer, package ownership and source trust boundaries are unchanged.
+
+---
+
+
 ## 2026-12-01 — Post-beta.14 audit: repatch provenance and fail-closed history (UNRELEASED)
 
-A user reproduced a newly patched Messenger/SoundCloud entry still marked
-unchecked. Real source analysis revealed that simple repatch snapshots could
+Review of existing repatch-history evaluation revealed that a newly
+patched application can remain unchecked when source metadata is stale. Real source analysis revealed that simple repatch snapshots could
 take patch versions from filenames and even fall back to the *previous*
 recorded version; multiple MPPs could all borrow a chosen source display name.
 Capture now reads the actual bundle manifest first, uses the resolver version
