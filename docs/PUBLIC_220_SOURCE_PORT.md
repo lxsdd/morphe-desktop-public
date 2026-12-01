@@ -1,5 +1,27 @@
 # Morphe Desktop 2.2.0 / Patcher 2.7.0 — public-source compatibility candidate
 
+## 2026-12-01 — Owner-approved beta.15 release retirement (PENDING OWNER-ACTOR LABEL)
+
+Owner explicitly approved public beta.15 release and retiring **all older
+published full Custom versions**. Live GitHub release inventory contained
+exactly beta.13 and beta.14, so this existing protected release workflow now
+allows a ONE-TIME beta.15-only exact retirement for those two **known** releases.
+It checks each release tag, numeric ID, exact source SHA, ZIP asset and digest,
+SHA256SUMS asset and digest. It refuses unexpected release inventory, missing
+or changed approval, altered exact PR HEAD, unverified new ZIP, bad checksum
+readback, or unfamiliar prior releases. Only after publication, full ZIP
+download, checksum verification and independent new release asset readback
+are the two old releases deleted. The beta.13 historical cleanup remains
+unchanged. No wildcard cleanup or future-version automatic retirement.
+
+The security gate `github.actor == github.repository_owner` and the
+`morphe-public-preview-approved` PR-label trigger remain mandatory.
+Chat/managed GitHub App labeling is NOT proof of owner action; only the real
+GitHub repository owner's own PR label action can authorize this workflow.
+No merges, private CI, local APK/device writes, secrets or extra branches.
+
+---
+ 
 ## 2026-12-01 — Beta.15 final source follow-up: truthful run completion and verified source identity (UNRELEASED)
 
 Quick patching now persists its single, run-bound history record *before*

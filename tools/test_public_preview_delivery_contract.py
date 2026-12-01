@@ -179,6 +179,51 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertIn("github.actor == github.repository_owner", self.source)
         self.assertIn("gh release delete $item.Tag --repo $repo --cleanup-tag --yes", self.source)
 
+    def test_beta15_retirement_is_only_exact_beta13_and_beta14_after_verified_download(self):
+        # The owner authorized beta.15 to supersede exactly the two
+        # remaining publicly published full betas.
+        self.assertIn("github.actor == github.repository_owner", self.source)
+        self.assertIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.15')", self.source)
+        self.assertEqual(1, self.source.count("gh release delete $oldItem.OldTag"))
+        self.assertEqual(2, self.source.count("@{ OldTag = 'custom-v2.2.0-beta."))
+        for tag, release_id, sha, zip_digest, sum_digest in (
+            (
+                "custom-v2.2.0-beta.13-8a909f59d394",
+                "463966661", "8a909f59d3947f51e3682357bd0afb6469ef94c4",
+                "sha256:8be44d606c0af812925a4b636c986db8908a205052b9d96213631844fbf574d3",
+                "sha256:5148634619a35da36d6ce39113450bbe0c097fe7ae9c0ef9ff882c836548d733",
+            ),
+            (
+                "custom-v2.2.0-beta.14-d334bede2488",
+                "464721260", "d334bede24881155a01f08271d416deffce4a5ef",
+                "sha256:ce5157a6c002e7e3b48a5dae0ebcfb03c5d0db7d8c1ea940e58c708379034d37",
+                "sha256:785bc94ee8479d6f741ef5e27d06c0709193b10bd92e20cfa9257eee94ad7eb1",
+            ),
+        ):
+            for marker in (tag, "OldId = " + release_id, sha, zip_digest, sum_digest):
+                self.assertIn(marker, self.source)
+        self.assertIn("if ($live.Count -ne 3)", self.source)
+        self.assertIn("$oldFull.Count -ne $olderExact.Count", self.source)
+        self.assertIn("$ownerPr.head.sha -ne $env:EXACT_SHA", self.source)
+        self.assertIn("$newRelease[0].target_commitish -ne $env:EXACT_SHA", self.source)
+        self.assertIn('$newZip[0].digest -ne "sha256:$actual"', self.source)
+        self.assertIn("$found[0].assets.Count -ne 2", self.source)
+        self.assertIn("$after.Count -ne 1", self.source)
+        self.assertIn("PUBLIC_OLDER_RELEASE_RETIREMENT=PASS COUNT=2", self.source)
+        self.assertLess(self.source.index('Published checksum manifest mismatch'),
+                        self.source.index("gh release delete $oldItem.OldTag"))
+        self.assertLess(self.source.index('PUBLIC_PREVIEW=PASS'),
+                        self.source.index("gh release delete $oldItem.OldTag"))
+        self.assertNotIn("gh release delete --all", self.source)
+
+    def test_beta15_retirement_cannot_activate_in_earlier_or_later_release(self):
+        # One-time exact-version cleanup, not a future automatic garbage collector.
+        self.assertEqual(2, self.source.count("if ($env:RELEASE_VERSION -eq '2.2.0-beta.15')"))
+        self.assertIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.13')", self.source)
+        self.assertNotIn("gh release delete $env:RELEASE_TAG", self.source)
+        self.assertNotIn("git push", self.source)
+        self.assertNotIn("gh pr merge", self.source)
+
     def test_public_ci_real_mpp_fixtures_remain_sha_pinned_and_do_not_bypass_removed_sources(self):
         # A retired 404 repository and a GitHub ToS-blocked repository cannot
         # be CI prerequisites; no unverified mirror or best-effort skip.
