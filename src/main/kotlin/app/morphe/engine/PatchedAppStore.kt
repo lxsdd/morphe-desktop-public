@@ -19,8 +19,11 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
 
-/** Thread-safe persistent JSON store for [PatchedAppRecord] history. */
+/** Persistent JSON store protected against concurrent writes by cooperating processes. */
 class PatchedAppStore(
     private val file: File = File(MorpheData.root, FILE_NAME),
 ) {
@@ -106,32 +109,55 @@ class PatchedAppStore(
     }
 
     private fun persist(records: List<PatchedAppRecord>) {
-        // Fail closed on I/O errors; notify subscribers only after durable move.
+        // Keep this sidecar across writes. Locking the replaceable JSON inode
+        // itself would let another process lock its old, unlinked inode.
         val content = json.encodeToString(StoreFile.serializer(), StoreFile(SCHEMA_VERSION, records))
         val parent = file.absoluteFile.parentFile.toPath()
         Files.createDirectories(parent)
-        val tmp = Files.createTempFile(parent, "${file.name}.", ".tmp")
-        try {
-            Files.writeString(tmp, content)
-            // Prevent the common lost-update case when two desktop instances
-            // loaded the same history before either subsequently wrote it.
-            // This does not claim a cross-process atomic lock against races.
-            val currentDiskText = if (file.exists()) file.readText() else null
-            if (currentDiskText != loadedDiskText) {
-                throw ConcurrentModificationException(
-                    "Patched-app history changed outside this store; reload it before saving."
+        val lockPath = parent.resolve("${file.name}.lock")
+        FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+            val lock = try {
+                channel.tryLock() ?: throw IllegalStateException(
+                    "Patched-app history is busy in another desktop instance; no changes were saved."
+                )
+            } catch (e: OverlappingFileLockException) {
+                throw IllegalStateException(
+                    "Patched-app history is busy in another desktop instance; no changes were saved.",
+                    e,
                 )
             }
-            try {
-                Files.move(
-                    tmp, file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                // Do not retry arbitrary I/O, permission or collision failures.
-                Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            lock.use {
+                val tmp = Files.createTempFile(parent, "${file.name}.", ".tmp")
+                try {
+                    Files.writeString(tmp, content)
+                    // Compare while holding the OS lock, not before: otherwise
+                    // two processes can pass the same check and lose an update.
+                    val currentDiskText = if (file.exists()) file.readText() else null
+                    if (currentDiskText != loadedDiskText) {
+                        throw ConcurrentModificationException(
+                            "Patched-app history changed since it was loaded; no changes were saved. " +
+                                "Restart Morphe Desktop to reload the latest history."
+                        )
+                    }
+                    try {
+                        Files.move(
+                            tmp, file.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        // Only unsupported atomic moves qualify for this fallback.
+                        Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                    loadedDiskText = content
+                    cache = records
+                } finally {
+                    runCatching { Files.deleteIfExists(tmp) }
+                }
             }
-            loadedDiskText = content
+        }
+    }
+
+     loadedDiskText = content
             cache = records
         } finally {
             runCatching { Files.deleteIfExists(tmp) }

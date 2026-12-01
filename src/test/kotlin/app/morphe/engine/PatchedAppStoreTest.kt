@@ -9,6 +9,8 @@ import app.morphe.engine.model.PatchedAppRecord
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import java.nio.channels.FileChannel
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -157,4 +159,47 @@ class PatchedAppStoreTest {
         }
         assertEquals("com.new", newStore().getAll().single().packageName)
     }
+
+    @Test
+    fun `sidecar OS lock refuses competing writer and retains history bytes`() = runBlocking {
+        val store = newStore()
+        store.upsert(record("com.original"))
+        val before = storeFile.readText()
+        val lockFile = File(tmpDir, "${storeFile.name}.lock")
+        assertTrue(lockFile.isFile)
+        FileChannel.open(lockFile.toPath(), StandardOpenOption.WRITE).use { channel ->
+            channel.lock().use {
+                val blocked = newStore()
+                val error = assertFailsWith<IllegalStateException> {
+                    blocked.upsert(record("com.blocked"))
+                }
+                assertTrue(error.message.orEmpty().contains("another desktop instance"))
+                assertEquals(before, storeFile.readText())
+                assertEquals("com.original", blocked.getAll().single().packageName)
+            }
+        }
+        val fresh = newStore()
+        fresh.upsert(record("com.after-unlock"))
+        assertEquals(
+            setOf("com.original", "com.after-unlock"),
+            newStore().getAll().map { it.packageName }.toSet(),
+        )
+        assertTrue(lockFile.isFile)
+    }
+
+    @Test
+    fun `stale delete fails even after different process releases lock`() = runBlocking {
+        val stale = newStore()
+        stale.upsert(record("com.original"))
+        val fresh = newStore()
+        fresh.upsert(record("com.new"))
+        assertFailsWith<java.util.ConcurrentModificationException> {
+            stale.delete("com.original")
+        }
+        assertEquals(
+            setOf("com.original", "com.new"),
+            newStore().getAll().map { it.packageName }.toSet(),
+        )
+    }
+
 }

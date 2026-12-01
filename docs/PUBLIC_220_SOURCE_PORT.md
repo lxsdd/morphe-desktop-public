@@ -1,5 +1,21 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-12-01 — History file-lock hardening (UNRELEASED)
+
+The fixed `patched-apps.json.lock` sibling is now exclusively OS-locked
+across the entire disk comparison and JSON replacement. This closes the
+compare-to-rename gap between cooperating Morphe Desktop processes. Busy
+lock acquisition fails immediately without modifying the original history,
+the lock sidecar is intentionally kept between writes, and stale caches
+still fail closed after another writer finishes. New regression tests cover
+concurrent lock contention, preserved history, recovery after unlock and
+stale deletion. Older releases or external programs that ignore this lock
+cannot be made safe by our lock alone. No APK, device, key, signer, bundle or
+owner-identity policy changed. This is source-only; exact public native CI
+must qualify the final SHA before any future distribution.
+
+---
+
 ## 2026-12-01 — History audit follow-up: stale writers and forward schema (UNRELEASED)
 
 Additional original-code review found that two simultaneous desktop instances
