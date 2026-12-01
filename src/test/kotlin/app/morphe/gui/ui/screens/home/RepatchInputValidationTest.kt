@@ -191,6 +191,34 @@ class RepatchInputValidationTest {
     }
 
     @Test
+    fun `expert rerun retains verified source identity only for unchanged exact bytes`() {
+        val file = bundle("current.mpp", "4.5.0")
+        val verified = source("official-id", "Verified remote source")
+        val previous = captureRepatchSourceSnapshot(
+            file, listOf(loaded(verified, file, "4.5.0")), listOf(verified),
+        )
+        val recaptured = captureRepatchSourceSnapshot(file, emptyList(), listOf(verified))
+        assertTrue(recaptured.sourceId.startsWith("unverified-bundle-"))
+        val retained = retainVerifiedSourceIdentityOnUnchangedBytes(recaptured, previous)
+        assertEquals("official-id", retained.sourceId)
+        assertEquals("Verified remote source", retained.sourceName)
+
+        file.writeText("a changed bundle with the same filename and version label")
+        val changed = captureRepatchSourceSnapshot(file, emptyList(), listOf(verified))
+        assertTrue(retainVerifiedSourceIdentityOnUnchangedBytes(changed, previous)
+            .sourceId.startsWith("unverified-bundle-"))
+        assertTrue(retainVerifiedSourceIdentityOnUnchangedBytes(
+            recaptured.copy(version = "4.6.0"), previous,
+        ).sourceId.startsWith("unverified-bundle-"))
+        assertTrue(retainVerifiedSourceIdentityOnUnchangedBytes(
+            recaptured, previous.copy(artifactSha256 = null),
+        ).sourceId.startsWith("unverified-bundle-"))
+        assertTrue(retainVerifiedSourceIdentityOnUnchangedBytes(
+            recaptured, previous.copy(sourceId = "unverified-bundle-digest"),
+        ).sourceId.startsWith("unverified-bundle-"))
+    }
+
+    @Test
     fun `quick history rejects empty selected patch set`() {
         assertFailsWith<IllegalArgumentException> {
             capturePatchRunSourceSnapshots(emptyList(), emptyList(), emptyList())

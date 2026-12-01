@@ -71,6 +71,28 @@ class BuildFormFactorContractTest(unittest.TestCase):
         )
 
 
+    def test_quick_history_is_persisted_before_success_navigation(self):
+        quick = read("gui/ui/screens/quick/QuickPatchViewModel.kt")
+        callback = quick.split("patchResult.fold(", 1)[1].split(
+            "private suspend fun recordSeenPatches(", 1
+        )[0]
+        self.assertLess(callback.index("val saved = recordPatchedApp("),
+                        callback.index("phase = QuickPatchPhase.COMPLETED"))
+        self.assertIn("catch (e: CancellationException)", callback)
+        self.assertIn("Patched APK saved, but seen-patch cache could not update", callback)
+
+    def test_patch_listing_uses_single_workspace_shadow_copy(self):
+        service = read("gui/util/PatchService.kt")
+        loader = read("engine/patches/PatchBundleLoader.kt")
+        listing = service.split("suspend fun listPatches(", 1)[1].split(
+            "suspend fun patch(", 1
+        )[0]
+        self.assertIn("PatchBundleLoader.loadFlat(listOf(patchFile))", listing)
+        self.assertNotIn("File.createTempFile(", listing)
+        self.assertNotIn("patchFile.copyTo(", listing)
+        self.assertIn("WorkspaceManager.createShadowCopy(file,", loader)
+        self.assertIn("PatcherCompatibility.incompatibilityMessage(file)", loader)
+
     def test_patch_history_records_only_executed_source_bytes(self):
         engine = read("engine/PatchEngine.kt")
         sources = read("engine/PatchHistorySourceProof.kt")

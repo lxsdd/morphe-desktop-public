@@ -648,7 +648,28 @@ class QuickPatchViewModel(
             patchResult.fold(
                 onSuccess = { result ->
                     if (result.success) {
-                        // Force 100% progress immediately upon engine success
+                        // Persist run provenance BEFORE showing a completed
+                        // result. A UI close during the success animation must
+                        // not silently skip saving an already-produced APK.
+                        val saved = recordPatchedApp(
+                            result, apkFile.absolutePath, outputPath, apkInfo.displayName,
+                            sourceSnapshotsForRun,
+                        )
+                        if (saved) {
+                            try {
+                                recordSeenPatches(
+                                    apkInfo.packageName, patchFilesForRun,
+                                    loadedSourcesForRun, sourceSnapshotsForRun,
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // The persisted history remains authoritative;
+                                // a secondary seen-patches cache may fail safely.
+                                Logger.error("Patched APK saved, but seen-patch cache could not update", e)
+                            }
+                        }
+
                         _uiState.value = _uiState.value.copy(
                             progress = 1.0f,
                             statusMessage = "",
@@ -665,16 +686,6 @@ class QuickPatchViewModel(
                             statusMessage = ""
                         )
                         Logger.info("Quick mode: Patching completed - $outputPath (${result.appliedPatches.size} patches)")
-                        val saved = recordPatchedApp(
-                            result, apkFile.absolutePath, outputPath, apkInfo.displayName,
-                            sourceSnapshotsForRun,
-                        )
-                        if (saved) {
-                            recordSeenPatches(
-                                apkInfo.packageName, patchFilesForRun,
-                                loadedSourcesForRun, sourceSnapshotsForRun,
-                            )
-                        }
                     } else {
                         val errorMsg = result.failureDetail ?: result.getLocalizedFailureReason()
                             ?: getString(Res.string.error_patching_unknown)

@@ -91,3 +91,25 @@ internal fun capturePatchRunSourceSnapshots(
     require(patchFiles.isNotEmpty()) { "No patch bundles were selected for this run." }
     return patchFiles.map { captureRepatchSourceSnapshot(it, loadedSources, configuredSources) }
 }
+
+/**
+ * Expert execution re-captures every bundle just before PatchEngine starts.
+ * Preserve an earlier *loaded-file verified* source identity only when the
+ * source's exact SHA-256 and embedded manifest version are unchanged. Name
+ * matches, old version guesses or unmatched files never grant source trust.
+ */
+internal fun retainVerifiedSourceIdentityOnUnchangedBytes(
+    recaptured: PatchedAppRecord.PatchedSourceSnapshot,
+    previous: PatchedAppRecord.PatchedSourceSnapshot?,
+): PatchedAppRecord.PatchedSourceSnapshot {
+    val old = previous ?: return recaptured
+    val currentSha = recaptured.artifactSha256
+    val earlierSha = old.artifactSha256
+    if (currentSha == null || earlierSha == null ||
+        !currentSha.equals(earlierSha, ignoreCase = true) ||
+        old.sourceId.startsWith("unverified-bundle-") ||
+        old.sourceId.isBlank() ||
+        old.version.trim().removePrefix("v") != recaptured.version.trim().removePrefix("v")
+    ) return recaptured
+    return recaptured.copy(sourceId = old.sourceId, sourceName = old.sourceName)
+}

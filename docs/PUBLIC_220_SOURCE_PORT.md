@@ -1,5 +1,31 @@
 # Morphe Desktop 2.2.0 / Patcher 2.7.0 — public-source compatibility candidate
 
+## 2026-12-01 — Beta.15 final source follow-up: truthful run completion and verified source identity (UNRELEASED)
+
+Quick patching now persists its single, run-bound history record *before*
+the success animation and completed result. Failure to write history remains
+a visible warning and cannot grant seen-patch status. A secondary seen-patch
+cache write failure is logged without corrupting the successful persisted
+history. Expert patching re-captures every selected MPP's manifest and SHA at
+run time; a previously proven remote source ID survives only where the same
+source's exact digest and manifest version are still identical. Missing,
+changed, version-conflicting and name-only sources remain UNVERIFIED.
+
+PatchService's read-only listPatches() previously created an extra MPP temp
+copy that it never passed into the loader, wasting I/O and leaving a
+delete-on-exit file on Windows. The loader already checks compatibility and
+creates its own classloader-safe shadow copy; the useless intermediate copy
+was removed, not the real shadow protection. Synthetic Kotlin and public
+production-wiring regressions cover positive and negative source-identity
+retention, early Quick history, cache failure isolation, and single-copy
+read-only listing.
+
+Source-only follow-up on the same authorized Drafts. No private CI, merge,
+tag, release, upload, signer, keystore, original APK or device mutation.
+Exact public 4-job CI and private/public source parity remain mandatory.
+
+---
+
 ## 2026-12-01 — Beta.15 source candidate: immutable MPP execution evidence, history fail-closed (UNRELEASED)
 
 Direct production-path audit found two independent end-to-end truth gaps. In Quick

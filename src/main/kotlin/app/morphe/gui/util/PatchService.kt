@@ -60,31 +60,24 @@ class PatchService {
 
             Logger.info("Loading patches from: $patchesFilePath")
 
-            // Copy to temp file so URLClassLoader locks the copy, not the cached original.
-            // On Windows, the classloader holds the file locked and prevents deletion.
-            val tempCopy = File.createTempFile("morphe-patches-", ".mpp")
-            try {
-                patchFile.copyTo(tempCopy, overwrite = true)
-                val patches = PatchBundleLoader.loadFlat(listOf(patchFile))
+            // PatchBundleLoader already creates one isolated shadow copy before
+            // opening any classloader on Windows. The former extra temp copy
+            // was never passed to that loader: remove the redundant I/O and
+            // orphaned temp files without bypassing bundle compatibility gates.
+            val patches = PatchBundleLoader.loadFlat(listOf(patchFile))
 
-                // Convert library patches to GUI model
-                val guiPatches = patches.map { it.toGuiPatch() }
-
-                // Filter by package name if specified
-                val filtered = if (packageName != null) {
-                    guiPatches.filter { patch ->
-                        patch.compatiblePackages.isEmpty() || // Universal patches
+            val guiPatches = patches.map { it.toGuiPatch() }
+            val filtered = if (packageName != null) {
+                guiPatches.filter { patch ->
+                    patch.compatiblePackages.isEmpty() ||
                         patch.compatiblePackages.any { it.name == packageName }
-                    }
-                } else {
-                    guiPatches
                 }
-
-                Logger.info("Loaded ${filtered.size} patches" + (packageName?.let { " for $it" } ?: ""))
-                Result.success(filtered)
-            } finally {
-                tempCopy.deleteOnExit()
+            } else {
+                guiPatches
             }
+
+            Logger.info("Loaded ${filtered.size} patches" + (packageName?.let { " for $it" } ?: ""))
+            Result.success(filtered)
         } catch (e: Exception) {
             Logger.error("Failed to load patches", e)
             Result.failure(e)
