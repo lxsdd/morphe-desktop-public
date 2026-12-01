@@ -1,5 +1,41 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-12-01 — Post-beta.14 audit: repatch provenance and fail-closed history (UNRELEASED)
+
+A user reproduced a newly patched Messenger/SoundCloud entry still marked
+unchecked. Real source analysis revealed that simple repatch snapshots could
+take patch versions from filenames and even fall back to the *previous*
+recorded version; multiple MPPs could all borrow a chosen source display name.
+Capture now reads the actual bundle manifest first, uses the resolver version
+only for the exact loaded file, hashes the chosen MPP, and assigns the stable
+source ID only after one unambiguous loaded-file or configured LOCAL-file
+match. Manifest/resolver version conflicts and standalone unmatched files
+remain unverified, never falsely current. Both initial simple patch and
+repatch routes use this one source-by-source capture.
+
+A second independent data-integrity audit found that PatchedAppStore previously
+silenced every failed history write while emitting a change, and silently
+replaced corrupted/unreadable JSON with an empty in-memory history that could
+overwrite original records on the next upsert. Store load now fails closed on
+unreadable history; atomic temp writes use unique names and only retry on
+AtomicMoveNotSupportedException; write errors propagate; the store emits
+changes only after successful persistence. Existing user history and APK
+files are never deleted or rewritten by this migration.
+
+Synthetic regression tests verify false filenames, source-name collisions,
+two distinct MPPs, local sources, manifest-versus-resolver disagreement,
+missing bundles, corrupt history preservation, write failures and temp-file
+collision. Offline/cached-only sources (e.g. unavailable Hoodles) still
+require an online freshness check; a successful APK repatch is NOT proof
+that the upstream source was checked. On-device installation is distinct.
+
+Existing private PR #13 and public PR #50 only. Published beta.14 remains
+unchanged; no release or cleanup, no private billed CI, signing, installation,
+device or user APK write. Exact new 4-job public CI required.
+
+---
+
+
 ## 2026-12-01 — Custom 2.2.0-beta.14: upstream 2.6 per-source build fix
 
 Current official Desktop dev `392c66aa4eb3c57fc2a81422f5b90fb7a224d4ea`

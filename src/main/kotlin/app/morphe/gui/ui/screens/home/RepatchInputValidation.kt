@@ -1,5 +1,15 @@
 package app.morphe.gui.ui.screens.home
 
+import app.morphe.engine.model.PatchedAppRecord
+import app.morphe.engine.patches.PatchBundleLoader
+import app.morphe.engine.util.FileChecksum
+import app.morphe.gui.data.model.PatchSource
+import app.morphe.gui.data.model.PatchSourceType
+import app.morphe.gui.util.EnabledSourcesLoader
+import app.morphe.gui.util.PatchSourceNaming
+import java.io.File
+import java.nio.file.Files
+
 /**
  * A previous patch history record is not the manifest of a newly selected APK.
  * Never use a remembered version or a file-name heuristic to validate a new input.
@@ -17,4 +27,52 @@ internal fun verifiedRepatchVersion(
         "The selected APK's version could not be verified from its Android manifest."
     }
     return version
+}
+
+/**
+ * Records the actual bundle bytes, not a version guessed from an .mpp filename
+ * or copied from a previous patch history record.
+ *
+ * A source identity is confirmed only for one exact already-loaded file, or
+ * one explicitly configured LOCAL file. Name-only matches cannot borrow an
+ * unrelated source's update history. Version discrepancies remain UNVERIFIED.
+ */
+internal fun captureRepatchSourceSnapshot(
+    file: File,
+    loadedSources: List<EnabledSourcesLoader.ResolvedSource>,
+    configuredSources: List<PatchSource>,
+    selectedSourceName: String? = null,
+): PatchedAppRecord.PatchedSourceSnapshot {
+    require(file.isFile && file.length() > 0L) {
+        "Selected patch bundle is missing or empty: ${file.path}"
+    }
+    val digest = FileChecksum.sha256(file)
+    fun sameFile(candidate: File?): Boolean = candidate != null &&
+        runCatching { Files.isSameFile(file.toPath(), candidate.toPath()) }.getOrDefault(false)
+
+    val loaded = loadedSources.filter {
+        it.error == null && sameFile(it.patchFile)
+    }.singleOrNull()
+    val local = configuredSources.filter {
+        it.enabled && it.type == PatchSourceType.LOCAL &&
+            sameFile(it.filePath?.let(::File))
+    }.singleOrNull()
+
+    fun usableVersion(raw: String?): String? = raw?.trim()?.takeUnless {
+        it.isEmpty() || it.equals("unknown", true) || it.equals("na", true)
+    }
+    val embedded = usableVersion(PatchBundleLoader.extractVersion(file))
+    val resolved = usableVersion(loaded?.resolvedVersion)
+    val versionConflict = embedded != null && resolved != null &&
+        !embedded.removePrefix("v").equals(resolved.removePrefix("v"), ignoreCase = true)
+    val actualSource = loaded?.takeUnless { versionConflict }?.source ?: local
+    val fallbackName = PatchSourceNaming.resolveSourceName(
+        file = file, candidateName = selectedSourceName, sources = configuredSources,
+    )
+    return PatchedAppRecord.PatchedSourceSnapshot(
+        sourceId = actualSource?.id ?: "unverified-bundle-${digest.take(20)}",
+        sourceName = actualSource?.name ?: fallbackName,
+        version = embedded ?: resolved?.takeUnless { versionConflict } ?: "unknown",
+        artifactSha256 = digest,
+    )
 }

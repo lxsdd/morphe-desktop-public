@@ -6,7 +6,6 @@
 package app.morphe.engine
 
 import app.morphe.engine.model.PatchedAppRecord
-import app.morphe.engine.util.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -73,40 +73,43 @@ class PatchedAppStore(
 
     private fun load(): List<PatchedAppRecord> {
         cache?.let { return it }
+        // Never interpret unreadable or damaged history as a new empty store:
+        // an ensuing upsert/delete could permanently overwrite user provenance.
         val records = if (file.exists()) {
             try {
                 json.decodeFromString<StoreFile>(file.readText()).records
             } catch (e: Exception) {
-                // Start with empty history if the file is corrupted or unreadable.
-                Logger.warn("Could not read patched-app history (${e.message}); starting empty")
-                emptyList()
+                throw IllegalStateException(
+                    "Patched-app history is unreadable; original file preserved at ${file.absolutePath}. " +
+                        "Restore or inspect it before modifying patch history.",
+                    e,
+                )
             }
-        } else {
-            emptyList()
-        }
+        } else emptyList()
         cache = records
         return records
     }
 
     private fun persist(records: List<PatchedAppRecord>) {
+        // Fail closed on I/O errors; notify subscribers only after durable move.
+        val content = json.encodeToString(StoreFile.serializer(), StoreFile(SCHEMA_VERSION, records))
+        val parent = file.absoluteFile.parentFile.toPath()
+        Files.createDirectories(parent)
+        val tmp = Files.createTempFile(parent, "${file.name}.", ".tmp")
         try {
-            file.parentFile?.mkdirs()
-            val content = json.encodeToString(StoreFile.serializer(), StoreFile(SCHEMA_VERSION, records))
-            // Write to a temporary file before moving to prevent corrupted writes.
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(content)
+            Files.writeString(tmp, content)
             try {
                 Files.move(
-                    tmp.toPath(), file.toPath(),
+                    tmp, file.toPath(),
                     StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
                 )
-            } catch (_: Exception) {
-                // Fall back if ATOMIC_MOVE is unsupported on the current filesystem.
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                // Do not retry arbitrary I/O, permission or collision failures.
+                Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
             cache = records
-        } catch (e: Exception) {
-            Logger.warn("Failed to write patched-app history: ${e.message}")
+        } finally {
+            runCatching { Files.deleteIfExists(tmp) }
         }
     }
 

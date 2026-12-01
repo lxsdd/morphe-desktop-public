@@ -234,7 +234,7 @@ c2895be80c511db29693436e70d72c805c42144b	src/main/kotlin/app/morphe/engine/optio
 3528859da2f3917cdc6bd34f033704a25d568f30	src/main/kotlin/app/morphe/engine/options/PatchPreferencesRepository.kt
 f2439d6a2519afe55f8b293d9209be833c17d063	src/main/kotlin/app/morphe/engine/OriginalApkStore.kt
 343cbd894ff82abf4955c4dc016999ad884ca83f	src/main/kotlin/app/morphe/engine/PatchBuildCodeCompatibility.kt
-fa875c040c331cf65227e8b42c396a06f236805c	src/main/kotlin/app/morphe/engine/PatchedAppStore.kt
+5273974747b2e9b30ef74163e4e9fb1e0de32f79	src/main/kotlin/app/morphe/engine/PatchedAppStore.kt
 cac3298b2b6b44c67e4ad3c76ff78e3902ed97e0	src/main/kotlin/app/morphe/engine/PatchEngine.kt
 89cb21b23c9f3351395a001f7590af205c0c1c97	src/main/kotlin/app/morphe/engine/PatcherCompatibility.kt
 0b8dd455a03f44cac24e3fd8c474f85693071231	src/main/kotlin/app/morphe/engine/patches/AppVersionResolver.kt
@@ -415,8 +415,8 @@ c00132850a09ec2afe513dfeb90aaf492f5ce819	src/main/kotlin/app/morphe/gui/ui/scree
 ef3b6be7781c793c5652d584f71f1ab3c6cdbfd6	src/main/kotlin/app/morphe/gui/ui/screens/home/DeviceInventoryRefreshStage.kt
 c00006a85417bb65fd72abcc1704eda2b12a5d27	src/main/kotlin/app/morphe/gui/ui/screens/home/HomePrimaryModal.kt
 9c6ce9b3b962b7dc6da466fcba57b4f7ac813ee6	src/main/kotlin/app/morphe/gui/ui/screens/home/HomeScreen.kt
-bb50ec2243d17cba09f4c22dc75e77638b53dc4c	src/main/kotlin/app/morphe/gui/ui/screens/home/HomeViewModel.kt
-33ab08b8e714fb22fe2680e2fc3a80b0db983a3a	src/main/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidation.kt
+394077534824cc1ff967638ae13687d729c19e4d	src/main/kotlin/app/morphe/gui/ui/screens/home/HomeViewModel.kt
+0305bdbab911319759fefb4c8a70b6b490729a48	src/main/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidation.kt
 82a4d10f3406b0390e56565226a03554a9c23287	src/main/kotlin/app/morphe/gui/ui/screens/home/SourceCheckFailure.kt
 b87a18d2d62864918f5f92424f723f82c6cdcbe6	src/main/kotlin/app/morphe/gui/ui/screens/home/UnifiedHomeAppState.kt
 fc52405cd76f0442335c77c2410b7596d3e83209	src/main/kotlin/app/morphe/gui/ui/screens/home/VerifiedUpdateEvidence.kt
@@ -587,7 +587,7 @@ cc36cd04cf4ac13dce3e31821bce33d5feed2fb3	src/test/kotlin/app/morphe/engine/Offic
 f644fb06391e7d8815ac40c9e7c1bdbc6fd8d5fb	src/test/kotlin/app/morphe/engine/OriginalApkStoreTest.kt
 d54df899258851fbd18ecaa267b38b54a1932622	src/test/kotlin/app/morphe/engine/PatchBuildCodeCompatibilityTest.kt
 1b659fdbc1ce21603250e128d62c9ebb8ded0fb8	src/test/kotlin/app/morphe/engine/PatchCacheTrustPreservationTest.kt
-472e6c87fa24ceaf315ee3a1ad0d2c04f4d8036f	src/test/kotlin/app/morphe/engine/PatchedAppStoreTest.kt
+d71c9ead0dd80eba7166b23896f67848b2313ee5	src/test/kotlin/app/morphe/engine/PatchedAppStoreTest.kt
 50c12afa71ab10beee4416eb219b9c46c83a852a	src/test/kotlin/app/morphe/engine/Patcher270CompatibilityBridgeTest.kt
 f8672a767d0ac40e1e24fd651d6cfe30a49a361d	src/test/kotlin/app/morphe/engine/Patcher270NoAdjacentDeletionTest.kt
 01b046e8d062f3d06a8695e8b05529dc63040e13	src/test/kotlin/app/morphe/engine/PatcherCompatibilityMigrationTest.kt
@@ -645,7 +645,7 @@ cb42d0ee368ac2e1ba8634b05c109ae0c2453052	src/test/kotlin/app/morphe/gui/ui/scree
 0e3741fbd6bd4891ca25878b7a92ab9d437f18ef	src/test/kotlin/app/morphe/gui/ui/screens/home/HomePrimaryModalTest.kt
 6b919ed98f6ebe28f06df94833dca82f6af96d0c	src/test/kotlin/app/morphe/gui/ui/screens/home/HomeSourceProgressIntegrationTest.kt
 02db241fc01b83ef7cf0142bdc68a6433cf06995	src/test/kotlin/app/morphe/gui/ui/screens/home/HomeViewModelInitializationOrderTest.kt
-2b6539d3eeba454af4bf82ff3ffd458d306f9a1b	src/test/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidationTest.kt
+4501faf07ce11d2db64f090592836c2d3a78c3b9	src/test/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidationTest.kt
 d20ca9e0a6495dfb35b336a1b9c2dab135cc72d2	src/test/kotlin/app/morphe/gui/ui/screens/home/ScopedPatchChangelogProofTest.kt
 cb888cc2a205257e11e505a4f457c3cee13dd53d	src/test/kotlin/app/morphe/gui/ui/screens/home/UnifiedHomeAppStateTest.kt
 fc1f76de3f0e4c304651e8da588bc030c8351e43	src/test/kotlin/app/morphe/gui/ui/screens/home/VerifiedUpdateEvidenceTest.kt

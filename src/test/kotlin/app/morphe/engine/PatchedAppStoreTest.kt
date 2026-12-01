@@ -12,6 +12,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -86,12 +87,35 @@ class PatchedAppStoreTest {
     }
 
     @Test
-    fun `tolerates a corrupt file and heals on next write`() = runBlocking {
+    fun `corrupt history cannot be read overwritten or deleted implicitly`() = runBlocking {
         storeFile.parentFile.mkdirs()
-        storeFile.writeText("{ not valid json ")
-        val store = PatchedAppStore(storeFile)
+        val damaged = "{ not valid json "
+        storeFile.writeText(damaged)
+        val store = newStore()
+        assertFailsWith<IllegalStateException> { store.getAll() }
+        assertFailsWith<IllegalStateException> { store.upsert(record("com.a")) }
+        assertFailsWith<IllegalStateException> { store.delete("com.a") }
+        assertEquals(damaged, storeFile.readText())
+        assertFailsWith<IllegalStateException> { newStore().getAll() }
+    }
+
+    @Test
+    fun `write failure propagates without phantom success or losing cached records`() = runBlocking {
+        val blockingFile = File(tmpDir, "not-a-directory").apply { writeText("keep") }
+        val store = PatchedAppStore(File(blockingFile, "patched-apps.json"))
         assertEquals(emptyList(), store.getAll())
+        assertFailsWith<java.io.IOException> { store.upsert(record("com.a")) }
+        assertTrue(store.getAll().isEmpty())
+        assertEquals("keep", blockingFile.readText())
+    }
+
+    @Test
+    fun `temporary filename collision never destroys unrelated user file`() = runBlocking {
+        val neighbor = File(tmpDir, "${PatchedAppStore.FILE_NAME}.tmp")
+            .apply { writeText("do not overwrite") }
+        val store = newStore()
         store.upsert(record("com.a"))
-        assertEquals(1, PatchedAppStore(storeFile).getAll().size)
+        assertEquals("do not overwrite", neighbor.readText())
+        assertEquals("com.a", newStore().getAll().single().packageName)
     }
 }

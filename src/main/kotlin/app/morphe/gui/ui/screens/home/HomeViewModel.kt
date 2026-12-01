@@ -199,35 +199,14 @@ class HomeViewModel(
             appVersion = apkInfo.versionName,
         )
 
-        val resolvedSources = if (!relevantResolved.isNullOrEmpty()) {
-            relevantResolved
-        } else {
-            cachedSourcesResult?.usableResolvedSources
-        }
+        // Capture every selected bundle independently, using its manifest,
+        // exact file identity and SHA-256. A filename is never source proof.
         val allSources = patchSourceManager.allSources.value
-        val sourcesSnapshot = if (!resolvedSources.isNullOrEmpty()) {
-            resolvedSources.map { r ->
-                val resolvedName = PatchSourceNaming.resolveSourceName(
-                    file = r.patchFile,
-                    candidateName = r.source.name,
-                    sources = allSources
-                )
-                PatchedAppRecord.PatchedSourceSnapshot(
-                    sourceId = r.source.id,
-                    sourceName = resolvedName,
-                    version = r.resolvedVersion
-                        ?: r.patchFile?.name?.let { ApkOutputNaming.extractPatchesVersion(it) }
-                        ?: "unknown",
-                )
-            }
-        } else {
-            patchFiles.map { f ->
-                val resolvedName = PatchSourceNaming.resolveSourceName(file = f, sources = allSources)
-                val matchingSource = allSources.firstOrNull { it.name.equals(resolvedName, ignoreCase = true) }
-                PatchedAppRecord.PatchedSourceSnapshot(
-                    sourceId = matchingSource?.id ?: resolvedName,
-                    sourceName = resolvedName,
-                    version = ApkOutputNaming.extractPatchesVersion(f.name) ?: "unknown",
+        val sourcesSnapshot = withContext(Dispatchers.IO) {
+            patchFiles.map { file ->
+                captureRepatchSourceSnapshot(
+                    file, cachedSourcesResult?.usableResolvedSources.orEmpty(),
+                    allSources, selectedSourceName,
                 )
             }
         }
@@ -318,24 +297,12 @@ class HomeViewModel(
             record.sourcesSnapshot.none { it.sourceName.equals(chosenSourceName, ignoreCase = true) }
 
         val allSources = patchSourceManager.allSources.value
-        val sourcesSnapshot = patchFiles.map { f ->
-            val resolvedName = PatchSourceNaming.resolveSourceName(
-                file = f,
-                candidateName = chosenSourceName,
-                sources = allSources
-            )
-            val matchingSrc = allSources.firstOrNull { it.name.equals(resolvedName, ignoreCase = true) }
-            val matching = record.sourcesSnapshot.firstOrNull {
-                PatchSourceNaming.sanitize(it.sourceName, allSources).equals(resolvedName, ignoreCase = true)
-            }
-            PatchedAppRecord.PatchedSourceSnapshot(
-                sourceId = matching?.sourceId ?: matchingSrc?.id ?: resolvedName,
-                sourceName = resolvedName,
-                version = ApkOutputNaming.extractPatchesVersion(f.name) ?: matching?.version ?: "unknown",
-            )
-        }.ifEmpty {
-            record.sourcesSnapshot.map {
-                it.copy(sourceName = PatchSourceNaming.sanitize(it.sourceName, allSources))
+        val sourcesSnapshot = withContext(Dispatchers.IO) {
+            patchFiles.map { file ->
+                captureRepatchSourceSnapshot(
+                    file, cachedSourcesResult?.usableResolvedSources.orEmpty(),
+                    allSources, chosenSourceName,
+                )
             }
         }
 
