@@ -46,7 +46,12 @@ class Patcher270MigrationContractTest(unittest.TestCase):
         deps = Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
         self.assertIn('morphe-patcher = "2.7.0"', deps)
         self.assertIn('arsclib = "e016e76dcc"', deps)
-        self.assertIn("version = 2.2.0-beta.14", Path("gradle.properties").read_text())
+        # The strict monotonic release gate handles exact candidate ordering;
+        # this structural contract must not pin the previous published beta.
+        self.assertRegex(
+            Path("gradle.properties").read_text(encoding="utf-8"),
+            r"(?m)^version\s*=\s*2\.2\.0-beta\.\d+$",
+        )
         wf = Path(".github/workflows/build_pull_request.yml").read_text()
         self.assertIn("test_patcher_270_migration_contract.py", wf)
         self.assertNotIn("actions/upload-artifact", wf)
