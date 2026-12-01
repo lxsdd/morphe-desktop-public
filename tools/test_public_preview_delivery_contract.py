@@ -179,6 +179,22 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertIn("github.actor == github.repository_owner", self.source)
         self.assertIn("gh release delete $item.Tag --repo $repo --cleanup-tag --yes", self.source)
 
+    def test_release_workflow_yaml_literal_does_not_escape_script_indentation(self):
+        # A dedented line in a PowerShell run: | block invalidates the entire
+        # GitHub Actions workflow even when Python and Kotlin checks are green.
+        tail = self.source.split(
+            "      - name: Create complete Windows ZIP and publish only when owner approval persists",
+            1
+        )[1].split("        run: |", 1)[1]
+        for offset, line in enumerate(tail.splitlines(), start=1):
+            if line.strip():
+                self.assertTrue(
+                    line.startswith("          "),
+                    f"YAML script escaped run literal at line {offset}",
+                )
+        self.assertIn("PUBLIC_OLDER_RELEASE_RETIREMENT=PASS COUNT=2", tail)
+        self.assertNotIn("\\n -and\\n", tail)
+
     def test_beta15_retirement_is_only_exact_beta13_and_beta14_after_verified_download(self):
         # The owner authorized beta.15 to supersede exactly the two
         # remaining publicly published full betas.
