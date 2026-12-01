@@ -515,10 +515,14 @@ object PatchEngine {
                     }
 
                     val allLoadedPatches = loadedBundles.flatMap { it.patches }.toSet()
-                    // Source-declared build classes are considered across every signed bundle.
-                    val buildFormFactor = ApkFormFactor.narrowing(
-                        allLoadedPatches.formFactorsOf(packageName), config.inputApk,
-                    )
+                    // Per-source form factor qualification (upstream d3f421e).
+                    // Never let one bundle's TV declaration filter a separate
+                    // bundle that does not split this package into builds.
+                    val sourceBuildFactors = loadedBundles.map { it.patches.formFactorsOf(packageName) }
+                    val firstSplit = sourceBuildFactors.firstOrNull { it.size > 1 }
+                    val buildFormFactor = firstSplit?.let {
+                        ApkFormFactor.narrowing(it, config.inputApk)
+                    }
                     buildFormFactor?.let { info("Selecting ${it.name.lowercase()} build patches") }
                     val flatResolvedOpts = if (config.flatPatchOptions.isNotEmpty()) {
                         resolveFlatPatchOptions(
@@ -546,7 +550,7 @@ object PatchEngine {
                             packageName = packageName,
                             packageVersion = packageVersion,
                             packageVersionCode = packageVersionCode,
-                            formFactor = buildFormFactor,
+                            formFactor = buildFormFactor.takeIf { sourceBuildFactors[i].size > 1 },
                             enabledNames = effectiveEnabledNames,
                             enabledIndices = scope.enabledPatchIndices,
                             disabledNames = effectiveDisabledNames,

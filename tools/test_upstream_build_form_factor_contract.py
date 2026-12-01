@@ -20,8 +20,10 @@ class BuildFormFactorContractTest(unittest.TestCase):
     def test_engine_never_bypasses_different_build_even_when_forced(self):
         engine = read("engine/PatchEngine.kt")
         extensions = read("engine/patches/PatchExtensions.kt")
-        for marker in ("allLoadedPatches.formFactorsOf(packageName)",
-            "config.patches.formFactorsOf(packageName)", "formFactor = buildFormFactor,",
+        for marker in ("val sourceBuildFactors = loadedBundles.map { it.patches.formFactorsOf(packageName) }",
+            "sourceBuildFactors.firstOrNull { it.size > 1 }",
+            "config.patches.formFactorsOf(packageName)",
+            "formFactor = buildFormFactor.takeIf { sourceBuildFactors[i].size > 1 },",
             "formFactor = ApkFormFactor.narrowing(",
             "if (!patch.appliesToFormFactor(packageName, formFactor))",
             "matchesDeclaredBuildCodes(", "SplitBundleArchiveGuard.validate(inputApk)",
@@ -29,6 +31,8 @@ class BuildFormFactorContractTest(unittest.TestCase):
             self.assertIn(marker, engine)
         self.assertIn("entries.any { it.formFactor == null || it.formFactor == formFactor }",
                       extensions)
+        self.assertNotIn("allLoadedPatches.formFactorsOf(packageName)", engine)
+        self.assertNotIn("formFactor = buildFormFactor,", engine)
         function = engine.split("private fun isPatchCompatible(", 1)[1]
         self.assertLess(function.index("if (!patch.appliesToFormFactor(packageName, formFactor))"),
                         function.index("if (!force) {"))
@@ -39,11 +43,14 @@ class BuildFormFactorContractTest(unittest.TestCase):
         home = read("gui/ui/screens/home/HomeViewModel.kt")
         prefs = read("engine/options/PatchPreferencesRepository.kt")
         seen = read("gui/data/repository/SeenPatchesRepository.kt")
-        for marker in ("fun PatchMetadata.forBuild(", "fun List<PatchMetadata>.forBuildIn("):
+        for marker in ("fun PatchMetadata.forBuild(", "fun List<PatchMetadata>.forBuildIn(",
+            "fun List<PatchMetadata>.splitsBuildsOf(", "fun Collection<List<PatchMetadata>>.forBuildIn("):
             self.assertIn(marker, meta)
-        self.assertIn("availablePatches.forBuildIn(", home)
-        self.assertIn("loadedBundles.flatMap { it.patches }.formFactorsOf(packageName)", select)
-        self.assertIn("bundle.patches.mapNotNull { it.forBuild(packageName, build) }", select)
+        self.assertIn("availableSources.forBuildIn(", home)
+        self.assertIn("candidateSources.forBuildIn(", home)
+        self.assertIn("loadedBundles.map { it.patches }.forBuildIn(packageName, File(apkPath))", select)
+        self.assertIn("loadedBundles.zip(bySource)", select)
+        self.assertNotIn("loadedBundles.flatMap { it.patches }.formFactorsOf(packageName)", select)
         self.assertIn("otherBuildPatchesByBundle", select)
         self.assertIn("keeping = otherBuildPatches", select)
         self.assertIn("existing?.patches.orEmpty().filterKeys { it in keeping }", prefs)
@@ -55,7 +62,7 @@ class BuildFormFactorContractTest(unittest.TestCase):
         self.assertIn('morphe-patcher = "2.7.0"', deps)
         self.assertIn("test_upstream_build_form_factor_contract.py", workflow)
         self.assertNotIn("actions/upload-artifact", workflow)
-        self.assertIn("version = 2.2.0-beta.13",
+        self.assertIn("version = 2.2.0-beta.14",
                       Path("gradle.properties").read_text(encoding="utf-8"))
 
 if __name__ == "__main__":

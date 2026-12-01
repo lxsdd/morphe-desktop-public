@@ -13,7 +13,6 @@ import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_ALIAS
 import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_PASSWORD
 import app.morphe.engine.apk.AndroidArchitectures
 import app.morphe.engine.apk.ApkInspector
-import app.morphe.engine.apk.ApkFormFactor
 import app.morphe.engine.apk.ApkOutputNaming
 import app.morphe.engine.config.EngineConfigRepository
 import app.morphe.engine.model.PatchedAppRecord.PatchedSourceSnapshot
@@ -24,8 +23,7 @@ import app.morphe.engine.patches.PatchRepository
 import app.morphe.engine.patches.PatchResolver
 import app.morphe.engine.patches.SupportedAppCatalog
 import app.morphe.engine.model.PatchMetadata
-import app.morphe.engine.model.forBuild
-import app.morphe.engine.model.formFactorsOf
+import app.morphe.engine.model.forBuildIn
 import app.morphe.engine.util.Logger
 import app.morphe.gui.data.model.PatchSource
 import app.morphe.gui.data.model.PatchSourceType
@@ -200,19 +198,14 @@ class PatchSelectionViewModel(
 
             patchesResult.fold(
                 onSuccess = { loadedBundles ->
-                    // One source may carry phone patches while another carries TV patches.
-                    // Consider all of them before deciding the real APK build class.
-                    val formFactor = withContext(Dispatchers.IO) {
-                        ApkFormFactor.narrowing(
-                            loadedBundles.flatMap { it.patches }.formFactorsOf(packageName),
-                            File(apkPath),
-                        )
+                    // Only sources splitting a package into multiple build classes
+                    // are narrowed; never borrow another source's TV declaration.
+                    val bySource = withContext(Dispatchers.IO) {
+                        loadedBundles.map { it.patches }.forBuildIn(packageName, File(apkPath))
                     }
-                    val rawBundles = formFactor?.let { build ->
-                        loadedBundles.map { bundle ->
-                            bundle.copy(patches = bundle.patches.mapNotNull { it.forBuild(packageName, build) })
-                        }
-                    } ?: loadedBundles
+                    val rawBundles = loadedBundles.zip(bySource) { bundle, patches ->
+                        if (patches === bundle.patches) bundle else bundle.copy(patches = patches)
+                    }
                     otherBuildPatchesByBundle = loadedBundles.zip(rawBundles).associate { (original, narrowed) ->
                         original.bundleId to original.patches.mapTo(mutableSetOf()) { it.name } -
                             narrowed.patches.mapTo(mutableSetOf()) { it.name }

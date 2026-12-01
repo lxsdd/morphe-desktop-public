@@ -4,6 +4,10 @@
  */
 package app.morphe.engine.apk
 
+import app.morphe.engine.model.CompatiblePackage
+import app.morphe.engine.model.PatchMetadata
+import app.morphe.engine.model.forBuildIn
+import app.morphe.engine.model.splitsBuildsOf
 import app.morphe.patcher.patch.FormFactor
 import com.reandroid.app.AndroidManifest
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
@@ -111,5 +115,60 @@ class ApkFormFactorTest {
         val missing = File(dir, "not-present.apk")
         assertNull(ApkFormFactor.narrowing(emptySet(), missing))
         assertNull(ApkFormFactor.narrowing(setOf(FormFactor.TV), missing))
+    }
+    @Test
+    fun `one split source does not strip independently declared phone or TV patches`() {
+        val pkg = "com.example"
+        fun patch(name: String, vararg factors: FormFactor) = PatchMetadata(
+            name = name,
+            compatiblePackages = factors.map { factor ->
+                CompatiblePackage(name = pkg, versions = listOf("1.0"), formFactor = factor)
+            },
+        )
+        val mobile = patch("mobile", FormFactor.MOBILE)
+        val television = patch("tv", FormFactor.TV)
+        val mixed = listOf(mobile, television)
+        val televisionOnly = listOf(television)
+        val mobileOnly = listOf(mobile)
+        assertEquals(true, mixed.splitsBuildsOf(pkg))
+        assertEquals(false, televisionOnly.splitsBuildsOf(pkg))
+        assertEquals(false, mobileOnly.splitsBuildsOf(pkg))
+        val narrowed = listOf(mixed, televisionOnly, mobileOnly).forBuildIn(
+            pkg, apk("multi-source-mobile.apk", manifest()),
+        )
+        assertEquals(listOf("mobile"), narrowed[0].map { it.name })
+        assertEquals(listOf("tv"), narrowed[1].map { it.name })
+        assertEquals(listOf("mobile"), narrowed[2].map { it.name })
+    }
+
+    @Test
+    fun `no source split cannot trigger an APK read or cross-source trim`() {
+        val pkg = "com.example"
+        val phone = PatchMetadata("phone", compatiblePackages = listOf(
+            CompatiblePackage(name = pkg, formFactor = FormFactor.MOBILE),
+        ))
+        val tv = PatchMetadata("tv", compatiblePackages = listOf(
+            CompatiblePackage(name = pkg, formFactor = FormFactor.TV),
+        ))
+        val sources = listOf(listOf(phone), listOf(tv))
+        assertEquals(sources, sources.forBuildIn(pkg, File(dir, "absent.apk")))
+    }
+
+    @Test
+    fun `TV archive narrows one splitting source but preserves un-split TV source`() {
+        val pkg = "com.example"
+        fun patch(name: String, factor: FormFactor) = PatchMetadata(
+            name = name, compatiblePackages = listOf(
+                CompatiblePackage(name = pkg, formFactor = factor),
+            ),
+        )
+        val mixed = listOf(patch("phone", FormFactor.MOBILE), patch("tv", FormFactor.TV))
+        val separate = listOf(patch("independent-tv", FormFactor.TV))
+        val inputs = listOf(mixed, separate)
+        val narrowed = inputs.forBuildIn(pkg,
+            apk("multi-source-tv.apk", manifest("android.software.leanback")))
+        assertEquals(listOf("tv"), narrowed[0].map { it.name })
+        assertEquals(listOf("independent-tv"), narrowed[1].map { it.name })
+        assertEquals(inputs, inputs.forBuildIn(pkg, File(dir, "unreadable.apk")))
     }
 }

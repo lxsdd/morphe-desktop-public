@@ -91,6 +91,24 @@ fun List<PatchMetadata>.forBuildIn(packageName: String, apk: File): List<PatchMe
     return mapNotNull { it.forBuild(packageName, factor) }
 }
 
+/** Upstream Desktop 2.6.0-dev.1 d3f421e: distinguish builds per source. */
+fun List<PatchMetadata>.splitsBuildsOf(packageName: String): Boolean =
+    formFactorsOf(packageName).size > 1
+
+/** Another source's TV/Wear declaration must not trim a phone-only source. */
+fun Collection<List<PatchMetadata>>.forBuildIn(
+    packageName: String, apk: File,
+): List<List<PatchMetadata>> {
+    val splitting = firstOrNull { it.splitsBuildsOf(packageName) } ?: return toList()
+    val factor = ApkFormFactor.narrowing(splitting.formFactorsOf(packageName), apk)
+        ?: return toList()
+    return map { source ->
+        if (source.splitsBuildsOf(packageName))
+            source.mapNotNull { it.forBuild(packageName, factor) }
+        else source
+    }
+}
+
 @Serializable
 data class CompatiblePackage(
     val name: String,

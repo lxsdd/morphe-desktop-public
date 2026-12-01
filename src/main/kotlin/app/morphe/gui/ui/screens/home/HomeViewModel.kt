@@ -232,17 +232,16 @@ class HomeViewModel(
             }
         }
 
-        val availablePatches = if (!relevantSourceIds.isNullOrEmpty()) {
-            cachedSourcesResult?.patchesBySource?.filterKeys { it in relevantSourceIds }?.values?.flatten()
-                ?: cachedPatches
-        } else {
-            cachedPatches
+        // Independently narrow only those sources that actually split
+        // this package into distinct device form factors.
+        val bySource = cachedSourcesResult?.patchesBySource
+        val availableSources = when {
+            bySource == null -> listOf(cachedPatches)
+            relevantSourceIds.isNullOrEmpty() -> bySource.values
+            else -> bySource.filterKeys { it in relevantSourceIds }.values
         }
-
-        // A phone build must never inherit a TV/watch patch merely because the package matches.
-        // On unreadable manifests, the build cannot be inferred and the existing behavior applies.
         val buildPatches = withContext(Dispatchers.IO) {
-            availablePatches.forBuildIn(apkInfo.packageName, inputFile)
+            availableSources.forBuildIn(apkInfo.packageName, inputFile).flatten()
         }
         val candidatePatches = if (allowIncompatible) {
             buildPatches.filter { it.isUniversal || it.isCompatibleWith(apkInfo.packageName) }
@@ -347,10 +346,15 @@ class HomeViewModel(
             val targetSourceId = chosenSourceName?.let { name ->
                 allSources.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
             }
-            val candidatePatches = if (targetSourceId != null) {
-                cachedSourcesResult?.patchesBySource?.get(targetSourceId) ?: cachedPatches
-            } else {
-                cachedPatches
+            val bySource = cachedSourcesResult?.patchesBySource
+            val candidateSources = when {
+                bySource == null -> listOf(cachedPatches)
+                targetSourceId != null -> listOfNotNull(bySource[targetSourceId])
+                    .ifEmpty { bySource.values.toList() }
+                else -> bySource.values.toList()
+            }
+            val candidatePatches = withContext(Dispatchers.IO) {
+                candidateSources.forBuildIn(record.packageName, inputFile).flatten()
             }
             val compatibleWithVersion = candidatePatches.filter { patch ->
                 patch.isCompatibleWith(record.packageName, selectedApkVersion) && patch.isEnabled

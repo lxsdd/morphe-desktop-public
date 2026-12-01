@@ -206,7 +206,7 @@ jobs:
             'Full application source parity and exact current version must be qualified before distribution.',
             "Source SHA: $env:EXACT_SHA", "JAR SHA256: $jarHash", "ZIP SHA256: $zipHash",
             'Exact public 3-OS native CI and Windows regression were required before publishing.',
-            'With the owner-approved beta.13 release, ONLY full public beta.10 and beta.11 releases are retired after verified ZIP readback; private rollback/drafts and other tags remain untouched.'
+            'Beta.14 keeps previously published beta.13 and all earlier releases; the one-time beta.13-only beta.10/beta.11 cleanup is consumed and does not apply to beta.14.'
           ) | Set-Content -LiteralPath $notes -Encoding utf8
           & gh release create $env:RELEASE_TAG $zip (Join-Path $dist 'SHA256SUMS.txt') --repo $repo --target $env:EXACT_SHA --title "Morphe Desktop Custom full - $env:RELEASE_VERSION ($env:SHORT_SHA)" --notes-file $notes --prerelease
           if ($LASTEXITCODE -ne 0) { throw 'Owner-approved public release creation failed' }

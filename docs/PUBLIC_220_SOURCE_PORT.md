@@ -1,5 +1,30 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-12-01 — Custom 2.2.0-beta.14: upstream 2.6 per-source build fix
+
+Current official Desktop dev `392c66aa4eb3c57fc2a81422f5b90fb7a224d4ea`
+(2026-11-30, 2.6.0-dev.1) includes upstream source-isolation
+fix `d3f421e4f0db37251540d0450c2980c299369ae2`. Custom now
+narrows APK phone/TV/Wear patches per actually loaded patch source, in
+simple patching, history repatching, patch selection and actual PatchEngine
+bundle execution. A form factor from one bundle no longer strips patches
+from another source that declares no build split. Read-only synthetic
+tests exercise phone/TV/unknown APKs and sources that do/do not split.
+
+The 4/4-qualified post-beta.13 grouped changelog, recorded build-code
+eligibility and separate installed APK/source freshness results are
+included without other behavior changes. Stable Patcher 2.7.0 remains
+pinned; signed in-app self-updater from upstream is excluded pending
+independent release/owner/credential security review. Candidate version
+2.2.0-beta.14, not released until exact 4-job public CI and owner-gated
+Windows ZIP readback. The existing beta.13 full Windows ZIP must remain
+available; no prior release deletion in beta.14. Source-only work stays
+within existing private PR #13 and public mirror PR #50, without
+private billed CI, merge, device/APK, keystore or signer actions.
+
+---
+
+
 ## 2026-11-30 — Device diagnostics: APK identity is not patch freshness (UNRELEASED)
 
 The technical device card now displays source freshness as a separate read-only

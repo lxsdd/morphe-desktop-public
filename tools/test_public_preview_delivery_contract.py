@@ -131,6 +131,10 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertIn("gh release create", self.source)
         self.assertIn("--prerelease", self.source)
         self.assertIn("gh release download", self.source)
+        self.assertIn("Beta.14 keeps previously published beta.13", self.source)
+        # Exact consumed beta.13-only retirement cannot trigger for beta.14.
+        self.assertIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.13')", self.source)
+        self.assertNotIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.14')", self.source)
         self.assertIn("Published ZIP bytes do not match", self.source)
         self.assertIn("Published checksum manifest mismatch", self.source)
         self.assertIn("if ($env:RELEASE_VERSION -eq '2.2.0-beta.13')", self.source)
