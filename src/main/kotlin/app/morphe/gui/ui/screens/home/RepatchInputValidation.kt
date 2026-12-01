@@ -65,7 +65,9 @@ internal fun captureRepatchSourceSnapshot(
     val resolved = usableVersion(loaded?.resolvedVersion)
     val versionConflict = embedded != null && resolved != null &&
         !embedded.removePrefix("v").equals(resolved.removePrefix("v"), ignoreCase = true)
-    val actualSource = loaded?.takeUnless { versionConflict }?.source ?: local
+    // Even an explicitly local source must not be presented as verified when
+    // its embedded manifest disagrees with the resolver of the same file.
+    val actualSource = if (versionConflict) null else loaded?.source ?: local
     val fallbackName = PatchSourceNaming.resolveSourceName(
         file = file, candidateName = selectedSourceName, sources = configuredSources,
     )

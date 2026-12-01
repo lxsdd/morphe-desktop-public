@@ -111,6 +111,8 @@ class PatchService {
         keystoreAlias: String? = null,
         keystoreEntryPassword: String? = null,
         recordHistory: Boolean = true,
+        /** Quick mode binds its pre-run source evidence to the exact temporary MPP bytes executed. */
+        expectedPatchBundleDigests: List<String>? = null,
         onProgress: (String) -> Unit = {}
     ): Result<PatchResult> = withContext(Dispatchers.IO) {
         try {
@@ -130,11 +132,7 @@ class PatchService {
 
             // Load patches (copy each to temp to avoid Windows file lock)
             onProgress("Loading patches...")
-            val tempCopies = patchFiles.map { src ->
-                val tmp = File.createTempFile("morphe-patches-", ".mpp")
-                src.copyTo(tmp, overwrite = true)
-                tmp
-            }
+            val tempCopies = verifiedPatchBundleCopies(patchFiles, expectedPatchBundleDigests)
             try {
                 val loadedPatches = PatchBundleLoader.loadFlat(tempCopies)
 

@@ -259,6 +259,22 @@ object PatchEngine {
             )
         }
 
+        // A claimed historical source hash MUST match each exact bundle file
+        // passed into the engine. Expert and repatch UIs may have created
+        // their snapshots earlier; never persist stale evidence as verified.
+        if (config.recordHistory) {
+            val provenanceFailure = verifyHistorySourceInputs(
+                config.patchFiles, config.historyMetadata?.sourcesSnapshot.orEmpty(),
+            )
+            if (provenanceFailure != null) {
+                return@withContext Result(
+                    success = false, outputPath = finalOutputApk.absolutePath,
+                    packageName = "", packageVersion = "",
+                    failureReason = provenanceFailure, failureDetail = provenanceFailure,
+                )
+            }
+        }
+
         // Check the selected file bytes and current output identity at the start
         // of this patch run; verify them again before publishing the result.
         val outputPublisher = try {
@@ -778,6 +794,7 @@ object PatchEngine {
                 val isSuccess = !config.failOnError || failedPatches.isEmpty()
 
                 var historyRecord: PatchedAppRecord? = null
+                var historyWriteFailure: String? = null
                 if (config.recordHistory && isSuccess) {
                     try {
                         val (sha, size) = FileChecksum.fingerprintOrNull(finalOutputApk.absolutePath)
@@ -836,17 +853,28 @@ object PatchEngine {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        warn("Failed to record patched app to store: ${e.message ?: e::class.simpleName}")
+                        historyWriteFailure = "Patched APK saved at ${finalOutputApk.absolutePath}, " +
+                            "but the patch history could not be saved: ${e.message ?: e::class.simpleName}. " +
+                            "Do not install or rely on update freshness until the history is repaired."
+                        warn(historyWriteFailure)
                     }
                 }
 
-                val failureReason = if (isSuccess) null else {
+                val historyCompletion = patchHistoryCompletion(
+                    patchedApkSucceeded = isSuccess,
+                    recordHistory = config.recordHistory,
+                    historySaved = historyRecord != null,
+                    historyFailure = historyWriteFailure,
+                )
+                val failureReason = if (historyCompletion.failure != null) historyCompletion.failure
+                else if (isSuccess) null else {
                     failedPatches.firstOrNull()?.let { "${it.name}: ${it.error.lineSequence().first()}" }
                         ?: stepResults.lastOrNull { !it.success }?.let { "Step ${it.step} failed: ${it.error}" }
                         ?: "Unknown patching failure"
                 }
 
-                val failureDetail = if (isSuccess) null else {
+                val failureDetail = if (historyCompletion.failure != null) historyCompletion.failure
+                else if (isSuccess) null else {
                     buildString {
                         failedPatches.forEach { fp ->
                             appendLine("Patch '${fp.name}' failed:")
@@ -859,7 +887,7 @@ object PatchEngine {
                 }
 
                 return@withContext Result(
-                    success = isSuccess,
+                    success = historyCompletion.success,
                     outputPath = finalOutputApk.absolutePath,
                     packageName = packageName,
                     packageVersion = packageVersion,

@@ -16,6 +16,7 @@ import app.morphe.engine.apk.ApkOutputNaming
 import app.morphe.engine.apk.BundleFormats
 import app.morphe.engine.config.EngineConfigRepository
 import app.morphe.engine.util.Logger
+import app.morphe.gui.ui.screens.home.captureRepatchSourceSnapshot
 import app.morphe.gui.data.model.PatchSource
 import app.morphe.gui.data.repository.ConfigRepository
 import app.morphe.gui.util.FormatUtils
@@ -209,8 +210,32 @@ class PatchingViewModel(
             )
 
             val engineResult = try {
+                // Capture every executed Expert bundle immediately before
+                // invoking the engine, not the filename-derived UI preview.
+                // A concurrent replacement after capture is refused by the
+                // engine's matching SHA and unchanged-input publisher.
+                val runConfig = if (engineConfig.recordHistory &&
+                    engineConfig.historyMetadata != null && engineConfig.patchFiles.isNotEmpty()
+                ) {
+                    val previousNames = engineConfig.historyMetadata.sourcesSnapshot
+                    val captured = withContext(Dispatchers.IO) {
+                        engineConfig.patchFiles.mapIndexed { index, file ->
+                            captureRepatchSourceSnapshot(
+                                file, emptyList(), allConfiguredSources,
+                                previousNames.getOrNull(index)?.sourceName,
+                            )
+                        }
+                    }
+                    _uiState.update { it.copy(
+                        patchesSourceName = captured.joinToString(", ") { snapshot -> snapshot.sourceName },
+                        patchesVersion = captured.joinToString(", ") { snapshot -> snapshot.version },
+                    ) }
+                    engineConfig.copy(
+                        historyMetadata = engineConfig.historyMetadata.copy(sourcesSnapshot = captured),
+                    )
+                } else engineConfig
                 PatchEngine.patch(
-                    config = engineConfig,
+                    config = runConfig,
                     onEvent = { event -> viewModelScope.launch(Dispatchers.Main) { onPatchEvent(event) } }
                 )
             } catch (e: CancellationException) {

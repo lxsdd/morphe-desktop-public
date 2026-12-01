@@ -127,6 +127,17 @@ class RepatchInputValidationTest {
     }
 
     @Test
+    fun `local fallback cannot override conflicting loaded source version`() {
+        val file = bundle("configured-local.mpp", "2.0.0")
+        val local = source("local-id", "Local", file.absolutePath)
+        val snapshot = captureRepatchSourceSnapshot(
+            file, listOf(loaded(local, file, "1.0.0")), listOf(local), local.name,
+        )
+        assertTrue(snapshot.sourceId.startsWith("unverified-bundle-"))
+        assertEquals("2.0.0", snapshot.version)
+    }
+
+    @Test
     fun `configured local file is identifiable by bytes and path not a fake filename`() {
         val file = bundle("local-unversioned.mpp", "3.2.1")
         val local = source("local-id", "My local bundle", file.absolutePath)

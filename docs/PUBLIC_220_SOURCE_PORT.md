@@ -1,4 +1,43 @@
-# Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
+# Morphe Desktop 2.2.0 / Patcher 2.7.0 — public-source compatibility candidate
+
+## 2026-12-01 — Beta.15 source candidate: immutable MPP execution evidence, history fail-closed (UNRELEASED)
+
+Direct production-path audit found two independent end-to-end truth gaps. In Quick
+mode, source SHA/manifest evidence used to be read from mutable cached paths
+*after* the engine executed private MPP copies; a source refresh could silently
+bind unrelated bytes to history. Quick now freezes exactly the selected MPP
+manifest/version/ID/SHA evidence **before** execution. PatchService copies
+those MPPs into isolated temporary execution files and refuses any copy whose
+digest disagrees with that frozen evidence. Seen-patch writes use only the
+captured successful run and are suppressed for changed or unverified bundles.
+Malformed/missing evidence fails before patching.
+
+Expert mode no longer accepts filename-derived versions or name-only source IDs
+as verified history. It captures all executed MPP files afresh on the IO
+dispatcher before calling PatchEngine. The engine independently verifies
+every supplied source snapshot SHA against every selected bundle in positional
+order *before* patching, and SafeApkPublisher retains its unchanged-file
+gate before publishing output. Standalone unverified GitHub sources remain
+UNKNOWN, not incorrectly current.
+
+After an output was published, PatchEngine previously caught a history save
+exception and still returned success=true, even though its provenance and
+update display could be stale. A failed mandatory history write now yields a
+clear unsuccessful operation with the existing output path explained; Expert
+does not navigate to installation. Quick continues to use its single
+source-verified history writer and visible warning. No original APK is
+implicitly deleted or moved and no device, signing, owner, patch selection,
+configured source, keystore or private CI behavior was altered.
+
+Synthetic native tests cover immutable copies after source replacement,
+mutation before copy, source order/count/hash mismatch, unknown and conflicting
+source identities, corrupted/missing evidence, and success/failure completion
+with and without mandatory history. Candidate version 2.2.0-beta.15 only.
+Private/public exact source parity and public four-job CI must still qualify
+the FINAL SHA. No branch, tag, artifact, release, merge, installer, APK/device
+write, secret access or legacy-release deletion authorized or performed.
+
+---
 
 ## 2026-12-01 — Quick-mode exact source provenance and single history writer (UNRELEASED)
 
