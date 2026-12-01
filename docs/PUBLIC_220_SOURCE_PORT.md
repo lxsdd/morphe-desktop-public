@@ -1,5 +1,23 @@
 # Morphe Desktop 2.2.0 / Patcher 2.4.0 — public-source compatibility candidate
 
+## 2026-12-01 — Quick-mode exact source provenance and single history writer (UNRELEASED)
+
+Original-code audit found Quick mode recorded version guesses from MPP filenames,
+could include bundles never passed to that patch run, and wrote history twice:
+once inside PatchEngine with incomplete provenance, then again with guessed
+sources. Quick now freezes exactly the selected MPP files for a run; its
+post-patch history uses the same manifest, SHA-256 and exact-file source
+identity checks as repatching. A dedicated PatchService flag disables only
+Quick mode's duplicate engine history write; other callers retain their
+default history behavior. A Quick-mode history-save failure is explicitly
+shown as a warning after a successful APK patch and cannot mark patches seen.
+Seen-patch recording is scoped to the files actually supplied to the run.
+Synthetic Kotlin regressions cover selected versus unrelated bundles,
+misleading filenames and missing source sets. This is source-only; no
+device/APK, signer, source configuration, release or cleanup was performed.
+
+---
+
 ## 2026-12-01 — History file-lock hardening (UNRELEASED)
 
 The fixed `patched-apps.json.lock` sibling is now exclusively OS-locked

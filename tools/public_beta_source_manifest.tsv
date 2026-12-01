@@ -416,7 +416,7 @@ ef3b6be7781c793c5652d584f71f1ab3c6cdbfd6	src/main/kotlin/app/morphe/gui/ui/scree
 c00006a85417bb65fd72abcc1704eda2b12a5d27	src/main/kotlin/app/morphe/gui/ui/screens/home/HomePrimaryModal.kt
 9c6ce9b3b962b7dc6da466fcba57b4f7ac813ee6	src/main/kotlin/app/morphe/gui/ui/screens/home/HomeScreen.kt
 394077534824cc1ff967638ae13687d729c19e4d	src/main/kotlin/app/morphe/gui/ui/screens/home/HomeViewModel.kt
-0305bdbab911319759fefb4c8a70b6b490729a48	src/main/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidation.kt
+ef440fcc4841c6e0556a965fb672589a4314b2d5	src/main/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidation.kt
 82a4d10f3406b0390e56565226a03554a9c23287	src/main/kotlin/app/morphe/gui/ui/screens/home/SourceCheckFailure.kt
 b87a18d2d62864918f5f92424f723f82c6cdcbe6	src/main/kotlin/app/morphe/gui/ui/screens/home/UnifiedHomeAppState.kt
 fc52405cd76f0442335c77c2410b7596d3e83209	src/main/kotlin/app/morphe/gui/ui/screens/home/VerifiedUpdateEvidence.kt
@@ -463,7 +463,7 @@ cdfd9108116c43e251ec5f6735c31f47602d8029	src/main/kotlin/app/morphe/gui/ui/scree
 31ef477fafbebc29d64bd8898ad84fba6e3afa89	src/main/kotlin/app/morphe/gui/ui/screens/quick/components/ReadyContent.kt
 8401865d05b0dd57f57a797fe2fd28d4a8f07e9b	src/main/kotlin/app/morphe/gui/ui/screens/quick/components/SupportedAppsRow.kt
 f489fc3be1c1598a144fc76f09096485aea8892d	src/main/kotlin/app/morphe/gui/ui/screens/quick/QuickPatchScreen.kt
-08bd30fea79cae272a9d7379a9c6a29ba69eeafd	src/main/kotlin/app/morphe/gui/ui/screens/quick/QuickPatchViewModel.kt
+1d4634c2ee8a1de2ae9cb88b2bf8c7c81c054fcf	src/main/kotlin/app/morphe/gui/ui/screens/quick/QuickPatchViewModel.kt
 7c2a375f0ae389d742795a4ea063bdbe1f69bf73	src/main/kotlin/app/morphe/gui/ui/screens/result/components/AdbDisabledHint.kt
 35b1cea4177fe4f2f5a61b08ff2245098ccf58ba	src/main/kotlin/app/morphe/gui/ui/screens/result/components/AdbInstallSection.kt
 d74d65bb51f39e646d6fc5dd827b084c715fa123	src/main/kotlin/app/morphe/gui/ui/screens/result/components/CleanupSection.kt
@@ -526,7 +526,7 @@ b61482ac20cdc43506b0903cd2af7b2b5b31b84b	src/main/kotlin/app/morphe/gui/util/Pat
 fb99bc7f304b6e64224fcb1e28be6b1e3ed31ad8	src/main/kotlin/app/morphe/gui/util/PatchLoadErrorMessage.kt
 294e2cd8b2e4d2e175bf76a46f943a088b742957	src/main/kotlin/app/morphe/gui/util/PatchOptionValues.kt
 5313e401745dd833286c3b0e45ec9ec2c0251db3	src/main/kotlin/app/morphe/gui/util/PatchProgress.kt
-aa6de9e7c43b0ea0f3b7a7d72ebd45570d7b93b3	src/main/kotlin/app/morphe/gui/util/PatchService.kt
+400691fed62f63f877215d6f7fb281f5396a14f2	src/main/kotlin/app/morphe/gui/util/PatchService.kt
 d100cccf5e3bbef279d22d8585d8a1d3faab74bb	src/main/kotlin/app/morphe/gui/util/PatchSourceHeader.kt
 09d19226b4c3e43793ad5ccb8ab4087aa7218bb7	src/main/kotlin/app/morphe/gui/util/PatchSourceNaming.kt
 4618f4a58ff8f88f3d79cf0b491a846430c2c4b9	src/main/kotlin/app/morphe/gui/util/QuickVersionStatusAdapter.kt
@@ -645,7 +645,7 @@ cb42d0ee368ac2e1ba8634b05c109ae0c2453052	src/test/kotlin/app/morphe/gui/ui/scree
 0e3741fbd6bd4891ca25878b7a92ab9d437f18ef	src/test/kotlin/app/morphe/gui/ui/screens/home/HomePrimaryModalTest.kt
 6b919ed98f6ebe28f06df94833dca82f6af96d0c	src/test/kotlin/app/morphe/gui/ui/screens/home/HomeSourceProgressIntegrationTest.kt
 02db241fc01b83ef7cf0142bdc68a6433cf06995	src/test/kotlin/app/morphe/gui/ui/screens/home/HomeViewModelInitializationOrderTest.kt
-4501faf07ce11d2db64f090592836c2d3a78c3b9	src/test/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidationTest.kt
+2da17e694527d9da85763795632549a07a59668a	src/test/kotlin/app/morphe/gui/ui/screens/home/RepatchInputValidationTest.kt
 d20ca9e0a6495dfb35b336a1b9c2dab135cc72d2	src/test/kotlin/app/morphe/gui/ui/screens/home/ScopedPatchChangelogProofTest.kt
 cb888cc2a205257e11e505a4f457c3cee13dd53d	src/test/kotlin/app/morphe/gui/ui/screens/home/UnifiedHomeAppStateTest.kt
 fc1f76de3f0e4c304651e8da588bc030c8351e43	src/test/kotlin/app/morphe/gui/ui/screens/home/VerifiedUpdateEvidenceTest.kt

@@ -145,4 +145,45 @@ class RepatchInputValidationTest {
             captureRepatchSourceSnapshot(File(dir, "missing.mpp"), emptyList(), emptyList())
         }
     }
+
+    @Test
+    fun `selected run source list ignores unrelated cached sources`() {
+        val selected = bundle("selected-0.1.0.mpp", "4.1.2")
+        val unrelated = bundle("unrelated-8.8.8.mpp", "8.8.8")
+        val selectedSource = source("selected-id", "Selected")
+        val otherSource = source("other-id", "Other")
+        val available = listOf(
+            loaded(selectedSource, selected, "4.1.2"),
+            loaded(otherSource, unrelated, "8.8.8"),
+        )
+        val history = capturePatchRunSourceSnapshots(
+            listOf(selected), available, listOf(selectedSource, otherSource),
+        )
+        assertEquals(1, history.size)
+        assertEquals("selected-id", history.single().sourceId)
+        assertEquals("4.1.2", history.single().version)
+        assertEquals(64, assertNotNull(history.single().artifactSha256).length)
+    }
+
+    @Test
+    fun `quick run never borrows identity of another bundle with matching name`() {
+        val selected = bundle("misleading-name-1.0.0.mpp", "2.0.0")
+        val unrelated = bundle("real-name.mpp", "1.0.0")
+        val named = source("source-id", "Identical display name")
+        val snapshots = capturePatchRunSourceSnapshots(
+            listOf(selected),
+            listOf(loaded(named, unrelated, "1.0.0")),
+            listOf(named),
+        )
+        assertTrue(snapshots.single().sourceId.startsWith("unverified-bundle-"))
+        assertEquals("2.0.0", snapshots.single().version)
+    }
+
+    @Test
+    fun `quick history rejects empty selected patch set`() {
+        assertFailsWith<IllegalArgumentException> {
+            capturePatchRunSourceSnapshots(emptyList(), emptyList(), emptyList())
+        }
+    }
+
 }

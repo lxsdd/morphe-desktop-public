@@ -110,6 +110,7 @@ class PatchService {
         keystorePassword: String? = null,
         keystoreAlias: String? = null,
         keystoreEntryPassword: String? = null,
+        recordHistory: Boolean = true,
         onProgress: (String) -> Unit = {}
     ): Result<PatchResult> = withContext(Dispatchers.IO) {
         try {
@@ -182,6 +183,7 @@ class PatchService {
                     architecturesToKeep = keepArchitectures,
                     failOnError = !continueOnError,
                     keystoreDetails = keystoreDetails,
+                    recordHistory = recordHistory,
                 )
 
                 val engineResult = PatchEngine.patch(config) { event ->

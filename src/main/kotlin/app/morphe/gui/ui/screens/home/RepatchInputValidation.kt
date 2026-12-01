@@ -76,3 +76,16 @@ internal fun captureRepatchSourceSnapshot(
         artifactSha256 = digest,
     )
 }
+
+/**
+ * Records ONLY bundles actually handed to a patch run. Irrelevant cached
+ * sources never enter the saved history, regardless of display names.
+ */
+internal fun capturePatchRunSourceSnapshots(
+    patchFiles: List<File>,
+    loadedSources: List<EnabledSourcesLoader.ResolvedSource>,
+    configuredSources: List<PatchSource>,
+): List<PatchedAppRecord.PatchedSourceSnapshot> {
+    require(patchFiles.isNotEmpty()) { "No patch bundles were selected for this run." }
+    return patchFiles.map { captureRepatchSourceSnapshot(it, loadedSources, configuredSources) }
+}

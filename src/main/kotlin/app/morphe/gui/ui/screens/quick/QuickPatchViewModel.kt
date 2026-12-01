@@ -28,6 +28,7 @@ import app.morphe.gui.data.repository.SeenPatchesRepository
 import app.morphe.gui.data.repository.UpdateCheckRepository
 import app.morphe.gui.ui.screens.patching.LogEntry
 import app.morphe.gui.ui.screens.patching.LogLevel
+import app.morphe.gui.ui.screens.home.capturePatchRunSourceSnapshots
 import app.morphe.gui.util.ChecksumStatus
 import app.morphe.gui.util.EnabledSourcesLoader
 import app.morphe.gui.util.FileUtils
@@ -44,6 +45,7 @@ import app.morphe.gui.util.humanizePatchLoadError
 import app.morphe.gui.util.resolveVersionStatus
 import app.morphe.morphe_desktop.generated.resources.*
 import java.io.File
+import java.nio.file.Files
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -537,6 +539,12 @@ class QuickPatchViewModel(
                 downloadedFile
             }
 
+            // Freeze the exact set handed to PatchService. Unrelated or later
+            // source refreshes must not gain historical verification.
+            val patchFilesForRun = currentResolvedPatchFiles().toList()
+            val loadedSourcesForRun = cachedSourcesResult?.usableResolvedSources.orEmpty().toList()
+            val configuredSourcesForRun = patchSourceManager.allSources.value.toList()
+
             // 2. Start patching
             isSplitApk = false
             _uiState.value = _uiState.value.copy(
@@ -587,7 +595,7 @@ class QuickPatchViewModel(
             val patchResult = try {
                 // exclusiveMode = false means the library's patch.use field determines defaults
                 patchService.patch(
-                    patchesFilePaths = currentResolvedPatchFiles().map { it.absolutePath },
+                    patchesFilePaths = patchFilesForRun.map { it.absolutePath },
                     inputApkPath = apkFile.absolutePath,
                     outputApkPath = outputPath,
                     enabledPatches = emptyList(),
@@ -598,6 +606,9 @@ class QuickPatchViewModel(
                     keystorePassword = appConfig.keystorePassword,
                     keystoreAlias = appConfig.keystoreAlias,
                     keystoreEntryPassword = appConfig.keystoreEntryPassword,
+                    // Quick writes ONE source-verified history record after patching;
+                    // suppress the engine's incomplete duplicate history write.
+                    recordHistory = false,
                     onProgress = { message ->
                         val entry = LogEntry(message, LogLevel.INFO)
                         _uiState.value = _uiState.value.copy(
@@ -631,8 +642,11 @@ class QuickPatchViewModel(
                             statusMessage = ""
                         )
                         Logger.info("Quick mode: Patching completed - $outputPath (${result.appliedPatches.size} patches)")
-                        recordPatchedApp(result, apkFile.absolutePath, outputPath, apkInfo.displayName)
-                        recordSeenPatches(apkInfo.packageName)
+                        val saved = recordPatchedApp(
+                            result, apkFile.absolutePath, outputPath, apkInfo.displayName,
+                            patchFilesForRun, loadedSourcesForRun, configuredSourcesForRun,
+                        )
+                        if (saved) recordSeenPatches(apkInfo.packageName, patchFilesForRun)
                     } else {
                         val errorMsg = result.failureDetail ?: result.getLocalizedFailureReason()
                             ?: getString(Res.string.error_patching_unknown)
@@ -655,84 +669,75 @@ class QuickPatchViewModel(
         }
     }
 
-    /**
-     * Record this quick-mode patch in the shared patched-app history.
-     * Best-effort: a write failure must never disrupt the success UX. Quick mode
-     * uses the default patch set, so no per-bundle selection is captured.
-     */
-    /**
-     * Snapshot what each source offered for this app, so expert mode can tell a
-     * genuinely new patch from one the user has already seen.
-     */
-    private suspend fun recordSeenPatches(packageName: String) {
+    /** Remember only patches from the verified files used in this run. */
+    private suspend fun recordSeenPatches(packageName: String, patchFilesForRun: List<File>) {
         val sources = cachedSourcesResult?.resolved ?: return
         sources.forEach { resolved ->
-            val path = resolved.patchFile?.absolutePath ?: return@forEach
-            val names = patchService.listPatches(path, packageName).getOrNull()
+            val file = resolved.patchFile ?: return@forEach
+            if (patchFilesForRun.none {
+                    runCatching { Files.isSameFile(it.toPath(), file.toPath()) }.getOrDefault(false)
+                }) return@forEach
+            val names = patchService.listPatches(file.absolutePath, packageName).getOrNull()
                 ?.mapTo(mutableSetOf()) { it.name }
                 ?: return@forEach
             seenPatchesRepository.save(packageName, resolved.source.name, names)
         }
     }
 
+    /**
+     * Persist exactly one truthful quick-patch record using the same bundle
+     * manifest, checksum and source identity gates as expert repatching.
+     * Failure remains visible, even though the patched APK may exist.
+     */
     private suspend fun recordPatchedApp(
         result: PatchResult,
         inputApkPath: String,
         outputApkPath: String,
         displayName: String,
-    ) {
-        try {
-            val pkg = result.packageName
-            if (pkg.isEmpty()) return
-            val (sha, size) = withContext(Dispatchers.IO) {
-                FileChecksum.fingerprintOrNull(outputApkPath)
-            }
-            val manifest = withContext(Dispatchers.IO) {
-                runCatching { ApkManifestReader.read(File(outputApkPath)) }.getOrNull()
-            }
-            // Must be the configured source name: every update lookup keys off it,
-            // and a bundle filename never matches one.
-            val resolvedSources = cachedSourcesResult?.resolved?.filter { it.patchFile != null }
-            val sources = if (!resolvedSources.isNullOrEmpty()) {
-                resolvedSources.map { r ->
-                    PatchedAppRecord.PatchedSourceSnapshot(
-                        sourceId = r.source.id,
-                        sourceName = r.source.name,
-                        version = r.resolvedVersion
-                            ?: r.patchFile?.name?.let { ApkOutputNaming.extractPatchesVersion(it) }
-                            ?: "unknown",
-                    )
-                }
-            } else {
-                currentResolvedPatchFiles().map { f ->
-                    PatchedAppRecord.PatchedSourceSnapshot(
-                        sourceId = f.nameWithoutExtension,
-                        sourceName = f.nameWithoutExtension,
-                        version = ApkOutputNaming.extractPatchesVersion(f.name) ?: "unknown",
-                    )
-                }
-            }
-            patchedAppStore.upsert(
-                PatchedAppRecord(
-                    packageName = pkg,
-                    currentPackageName = manifest?.packageName,
-                    displayName = displayName.ifEmpty { pkg },
-                    // Prefer the manifest's versionName (e.g. "21.20.400") over the numeric
-                    // versionCode so update-detection version comparisons work.
-                    apkVersion = manifest?.versionName?.takeIf { it.isNotBlank() } ?: result.packageVersion,
-                    apkVersionCode = manifest?.versionCode,
-                    inputApkPath = inputApkPath,
-                    outputApkPath = outputApkPath,
-                    outputApkSha256 = sha,
-                    outputApkSize = size,
-                    sourcesSnapshot = sources,
-                    patchedAt = System.currentTimeMillis(),
-                    patchedWithMorpheVersion = UpdateChecker.currentVersion() ?: "unknown",
-                )
-            )
-        } catch (e: Exception) {
-            Logger.error("Failed to record patched app (quick mode)", e)
+        patchFilesForRun: List<File>,
+        loadedSourcesForRun: List<EnabledSourcesLoader.ResolvedSource>,
+        configuredSourcesForRun: List<PatchSource>,
+    ): Boolean = try {
+        val pkg = result.packageName
+        require(pkg.isNotBlank()) { "Patched APK package identity was not returned." }
+        val (sha, size) = withContext(Dispatchers.IO) {
+            FileChecksum.fingerprintOrNull(outputApkPath)
         }
+        val manifest = withContext(Dispatchers.IO) {
+            runCatching { ApkManifestReader.read(File(outputApkPath)) }.getOrNull()
+        }
+        val sources = withContext(Dispatchers.IO) {
+            capturePatchRunSourceSnapshots(
+                patchFilesForRun, loadedSourcesForRun, configuredSourcesForRun,
+            )
+        }
+        patchedAppStore.upsert(
+            PatchedAppRecord(
+                packageName = pkg,
+                currentPackageName = manifest?.packageName,
+                displayName = displayName.ifEmpty { pkg },
+                apkVersion = manifest?.versionName?.takeIf { it.isNotBlank() } ?: result.packageVersion,
+                apkVersionCode = manifest?.versionCode,
+                inputApkPath = inputApkPath,
+                outputApkPath = outputApkPath,
+                outputApkSha256 = sha,
+                outputApkSize = size,
+                sourcesSnapshot = sources,
+                patchedAt = System.currentTimeMillis(),
+                patchedWithMorpheVersion = UpdateChecker.currentVersion() ?: "unknown",
+            )
+        )
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.error("Patched APK exists but its history could not be saved in Quick mode", e)
+        _uiState.value = _uiState.value.copy(
+            error = "APK created, but the verified patch history could not be saved: " +
+                (e.message ?: "unknown persistence error"),
+            isErrorWarning = true,
+        )
+        false
     }
 
     /**
