@@ -62,8 +62,36 @@ class BuildFormFactorContractTest(unittest.TestCase):
         self.assertIn('morphe-patcher = "2.7.0"', deps)
         self.assertIn("test_upstream_build_form_factor_contract.py", workflow)
         self.assertNotIn("actions/upload-artifact", workflow)
-        self.assertIn("version = 2.2.0-beta.14",
-                      Path("gradle.properties").read_text(encoding="utf-8"))
+        # The public release gate independently requires the candidate to be
+        # newer than the latest published beta. Never freeze native CI to
+        # the previous release number when preparing an unreleased candidate.
+        self.assertRegex(
+            Path("gradle.properties").read_text(encoding="utf-8"),
+            r"(?m)^version\s*=\s*2\.2\.0-beta\.\d+$",
+        )
+
+
+    def test_patch_history_records_only_executed_source_bytes(self):
+        engine = read("engine/PatchEngine.kt")
+        sources = read("engine/PatchHistorySourceProof.kt")
+        quick = read("gui/ui/screens/quick/QuickPatchViewModel.kt")
+        service = read("gui/util/PatchService.kt")
+        copies = read("gui/util/VerifiedPatchBundleCopies.kt")
+        expert = read("gui/ui/screens/patching/PatchingViewModel.kt")
+        for marker in (
+            "verifyHistorySourceInputs(",
+            "patchHistoryCompletion(",
+            "historyWriteFailure =",
+        ):
+            self.assertIn(marker, engine)
+        self.assertIn("FileChecksum.sha256(file)", sources)
+        self.assertIn("snapshots.size != patchFiles.size", sources)
+        self.assertIn("expectedPatchBundleDigests = sourceSnapshotsForRun.map", quick)
+        self.assertIn("recordHistory = false", quick)
+        self.assertIn("sourceSnapshotsForRun,", quick)
+        self.assertIn("verifiedPatchBundleCopies(patchFiles, expectedPatchBundleDigests)", service)
+        self.assertIn("FileChecksum.sha256(copy)", copies)
+        self.assertIn("captureRepatchSourceSnapshot(", expert)
 
 if __name__ == "__main__":
     unittest.main()
