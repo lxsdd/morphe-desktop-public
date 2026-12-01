@@ -157,12 +157,6 @@ class PatchedAppStore(
         }
     }
 
-     loadedDiskText = content
-            cache = records
-        } finally {
-            runCatching { Files.deleteIfExists(tmp) }
-        }
-    }
 
     @Serializable
     private data class StoreFile(
