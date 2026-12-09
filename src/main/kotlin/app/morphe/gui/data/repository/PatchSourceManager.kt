@@ -198,8 +198,19 @@ class PatchSourceManager(
     /** Removes a patch source by ID and clears its cached repository. */
     suspend fun removeSource(id: String) {
         configRepository.removePatchSource(id)
-        repositories.remove(id)
         refreshEnabledSources()
+        // The default source is protected: only evict a repository if the
+        // source was actually removed from persistent configuration.
+        if (_allSources.value.none { it.id == id }) {
+            repositories.remove(id)
+        }
+        // Removing the selected source changes the persisted active ID.
+        // Quick/Expert must not keep patching with the removed source.
+        val persistedActive = configRepository.getActivePatchSource()
+        if (cachedActiveSource != persistedActive) {
+            cachedActiveSource = persistedActive
+            cachedActiveRepo = getRepositoryForSource(persistedActive)
+        }
         _sourceVersion.value++
     }
 
@@ -216,14 +227,21 @@ class PatchSourceManager(
     suspend fun updateSource(updated: PatchSource) {
         val previous = _allSources.value.firstOrNull { it.id == updated.id }
         configRepository.updatePatchSource(updated)
-        if (previous == null || previous.type != updated.type || previous.url != updated.url) {
+        // The built-in source allows channel edits but rejects name/URL
+        // changes. A failed disk write can also leave the old value intact.
+        // Bind runtime identity to what was really persisted, not the form.
+        refreshEnabledSources()
+        val persisted = _allSources.value.firstOrNull { it.id == updated.id }
+        if (previous == null || persisted == null ||
+            previous.type != persisted.type || previous.url != persisted.url
+        ) {
             repositories.remove(updated.id)
         }
         if (cachedActiveSource?.id == updated.id) {
-            cachedActiveSource = updated
-            cachedActiveRepo = getRepositoryForSource(updated)
+            val actualActive = persisted ?: configRepository.getActivePatchSource()
+            cachedActiveSource = actualActive
+            cachedActiveRepo = getRepositoryForSource(actualActive)
         }
-        refreshEnabledSources()
         _sourceVersion.value++
     }
 

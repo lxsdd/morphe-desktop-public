@@ -34,6 +34,17 @@ class PatchSourceDuplicateGuardPortTest {
     }
 
     @Test
+    fun `separate GitHub PRs under one repository remain independently addable`() {
+        val first = github("pr-42", "https://github.com/owner/repo/pull/42")
+        val same = github("pr-42-again", "https://github.com/owner/repo/pull/42")
+        val second = github("pr-43", "https://github.com/owner/repo/pull/43")
+        val stable = github("stable", "https://github.com/owner/repo")
+        assertFalse(PatchSourceDuplicateGuard.addIfUnique(listOf(first), same).added)
+        assertTrue(PatchSourceDuplicateGuard.addIfUnique(listOf(first), second).added)
+        assertTrue(PatchSourceDuplicateGuard.addIfUnique(listOf(first), stable).added)
+    }
+
+    @Test
     fun `identical local path is not added twice`() {
         val original = PatchSource(
             id = "local-one", name = "local-one", type = PatchSourceType.LOCAL, filePath = "safe-fixture.mpp"

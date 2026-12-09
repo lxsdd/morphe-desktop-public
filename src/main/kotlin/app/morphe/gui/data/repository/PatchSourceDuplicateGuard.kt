@@ -34,7 +34,10 @@ object PatchSourceDuplicateGuard {
         }
 
         source.url?.let(RemotePatchSourceFactory::parse)?.let { parsed ->
-            return "remote:${parsed.provider.name.lowercase()}:${parsed.repoPath.lowercase()}"
+            // Each GitHub PR is a distinct source and may publish a
+            // different experimental MPP from the same parent repository.
+            val pr = parsed.prNumber?.let { ":pr-$it" }.orEmpty()
+            return "remote:${parsed.provider.name.lowercase()}:${parsed.repoPath.lowercase()}$pr"
         }
         return "id:${source.id}"
     }

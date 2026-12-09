@@ -280,7 +280,7 @@ open class ConfigRepository {
     }
 
     /** Updates an existing patch source. */
-    suspend fun updatePatchSource(updated: PatchSource) {
+    open suspend fun updatePatchSource(updated: PatchSource) {
         val current = loadConfig()
         val existing = current.patchSource.find { it.id == updated.id }
         if (existing == null) return
@@ -353,7 +353,7 @@ open class ConfigRepository {
     }
 
     /** Removes a patch source by ID if deletable. */
-    suspend fun removePatchSource(id: String) {
+    open suspend fun removePatchSource(id: String) {
         val current = loadConfig()
         val source = current.patchSource.find { it.id == id }
         if (source == null || !source.deletable) return
