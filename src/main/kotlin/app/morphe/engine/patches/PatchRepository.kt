@@ -53,6 +53,10 @@ class PatchRepository(
     private val cachedManifests = ConcurrentHashMap<Boolean, Pair<Long, Release>>()
     private val failedManifests = ConcurrentHashMap<Boolean, Long>()
 
+    // Single-flight per release channel: parallel requests must not stampede
+    // a failing CDN manifest, while stable and prerelease remain independent.
+    private val manifestMutexes = mapOf(false to Mutex(), true to Mutex())
+
     /** Fetches releases, returning cached results unless expired or [forceRefresh] is true. */
     suspend fun fetchReleases(forceRefresh: Boolean = false): Result<List<Release>> =
         withContext(Dispatchers.IO) {
@@ -140,31 +144,33 @@ class PatchRepository(
         forceRefresh: Boolean = false,
     ): Result<Release?> =
         withContext(Dispatchers.IO) {
-            val now = System.currentTimeMillis()
-            val cached = cachedManifests[prerelease]?.takeIf {
-                !forceRefresh && now - it.first < CACHE_TTL_MS
-            }?.second
-            val skipFailedManifest = !forceRefresh &&
-                failedManifests[prerelease]?.let { now - it < MANIFEST_FAILURE_TTL_MS } == true
-            val manifest = when {
-                cached != null -> cached
-                skipFailedManifest -> {
-                    Logger.info("Skipping recently failed patches-bundle.json for $repoPath; using releases API")
-                    null
-                }
-                else -> remoteSource.fetchLatestFromManifest(prerelease).fold(
-                    onSuccess = { release ->
-                        cachedManifests[prerelease] = System.currentTimeMillis() to release
-                        failedManifests.remove(prerelease)
-                        release
-                    },
-                    onFailure = {
-                        // This is a cache hint, not a verified freshness result.
-                        // Explicit refresh always retries the actual endpoint.
-                        failedManifests[prerelease] = System.currentTimeMillis()
+            val manifest = manifestMutexes.getValue(prerelease).withLock {
+                val now = System.currentTimeMillis()
+                val cached = cachedManifests[prerelease]?.takeIf {
+                    !forceRefresh && now - it.first < CACHE_TTL_MS
+                }?.second
+                val skipFailedManifest = !forceRefresh &&
+                    failedManifests[prerelease]?.let { now - it < MANIFEST_FAILURE_TTL_MS } == true
+                when {
+                    cached != null -> cached
+                    skipFailedManifest -> {
+                        Logger.info("Skipping recently failed patches-bundle.json for $repoPath; using releases API")
                         null
-                    },
-                )
+                    }
+                    else -> remoteSource.fetchLatestFromManifest(prerelease).fold(
+                        onSuccess = { release ->
+                            cachedManifests[prerelease] = System.currentTimeMillis() to release
+                            failedManifests.remove(prerelease)
+                            release
+                        },
+                        onFailure = {
+                            // This is a cache hint, not a verified freshness result.
+                            // Explicit refresh always retries the actual endpoint.
+                            failedManifests[prerelease] = System.currentTimeMillis()
+                            null
+                        },
+                    )
+                }
             }
             manifest?.let {
                 Logger.info("Latest ${if (prerelease) "dev" else "stable"} via patches-bundle.json: ${it.tagName}")
