@@ -96,7 +96,14 @@ class PatchSourceManager(
 
     /** Returns cached [PatchRepository] for active source, defaulting to built-in repo. */
     fun getActiveRepositorySync(): PatchRepository {
-        return cachedActiveRepo ?: defaultMorpheRepository().also {
+        cachedActiveRepo?.let { return it }
+        // Preserve the legacy uninitialized/local caller fallback, but never
+        // substitute official patches for a selected malformed custom source.
+        check(cachedActiveSource == null ||
+            cachedActiveSource?.type == PatchSourceType.DEFAULT ||
+            cachedActiveSource?.type == PatchSourceType.LOCAL
+        ) { "Selected remote patch source is invalid; refusing official repository fallback." }
+        return defaultMorpheRepository().also {
             if (!isLocalSource()) cachedActiveRepo = it
         }
     }
@@ -111,29 +118,38 @@ class PatchSourceManager(
         return PatchRepository(remote)
     }
 
-    /** Returns cached or newly created [PatchRepository] for [source], or null if local. */
+    /** Source identity is mandatory: a broken custom URL must never load the official MPP. */
     fun getRepositoryForSource(source: PatchSource): PatchRepository? {
         if (source.type == PatchSourceType.LOCAL) return null
-
-        return repositories.getOrPut(source.id) {
-            val remote = if (!source.url.isNullOrBlank()) {
-                RemotePatchSourceFactory.from(source.url, httpClient)
-            } else null
-
-            val finalRemote = remote ?: run {
-                // Map source type to engine provider enum; default source uses GitHub.
-                val provider = when (source.type) {
-                    PatchSourceType.GITLAB -> PatchProvider.GITLAB
-                    else -> PatchProvider.GITHUB
-                }
-                RemotePatchSourceFactory.build(
-                    provider,
-                    RemotePatchSourceFactory.DEFAULT_REPO_PATH,
-                    httpClient,
-                )
+        val parsed = source.url?.takeIf { it.isNotBlank() }?.let(RemotePatchSourceFactory::parse)
+        val remote = when (source.type) {
+            PatchSourceType.DEFAULT -> {
+                // Built-in, nondeletable source may lack an explicit URL in old config.
+                // Any contradictory configured URL is rejected instead of silently trusted.
+                if (source.url.isNullOrBlank() ||
+                    (parsed?.provider == PatchProvider.GITHUB &&
+                        parsed.repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true))
+                ) {
+                    RemotePatchSourceFactory.build(
+                        PatchProvider.GITHUB, RemotePatchSourceFactory.DEFAULT_REPO_PATH, httpClient,
+                    )
+                } else null
             }
-            Logger.info("Creating PatchRepository for source '${source.name}' (repo=${finalRemote.repoPath}, provider=${finalRemote.provider})")
-            PatchRepository(finalRemote)
+            PatchSourceType.GITHUB -> parsed?.takeIf {
+                it.provider == PatchProvider.GITHUB || it.provider == PatchProvider.GITHUB_PR
+            }?.instantiate(httpClient)
+            PatchSourceType.GITLAB -> parsed?.takeIf {
+                it.provider == PatchProvider.GITLAB
+            }?.instantiate(httpClient)
+            PatchSourceType.LOCAL -> null
+        }
+        if (remote == null) {
+            Logger.warn("Invalid or mismatched configured patch source '${source.name}' (id=${source.id}); no fallback")
+            return null
+        }
+        return repositories.getOrPut(source.id) {
+            Logger.info("Creating PatchRepository for source '${source.name}' (repo=${remote.repoPath}, provider=${remote.provider})")
+            PatchRepository(remote)
         }
     }
 
