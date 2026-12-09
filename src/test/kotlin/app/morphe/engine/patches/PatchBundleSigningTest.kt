@@ -257,7 +257,7 @@ class PatchBundleSigningTest {
     }
 
     @Test
-    fun `GitLab legacy signing pin requires explicit reviewed source trust`() = runBlocking {
+    fun `GitLab legacy pin prompts only for the actual verified signer of a fresh bundle`() = runBlocking {
         val signed = createBundle("isolated-gitlab", 3, KEY)
         val (release, githubRemote) = releaseWithAsset(
             "v1.0.0", "patches-gitlab.mpp", signed,
@@ -277,23 +277,84 @@ class PatchBundleSigningTest {
         val repo = PatchRepository(gitlabRemote)
         val legacyKey = File(PatchCache.sourceDir(repoPath), "signing.key")
             .apply { writeText(OTHER_PUBLIC_KEY) }
+        val scopedCache = PatchCache.sourceDir(repo.cacheKey)
         try {
             val blocked = repo.downloadPatches(release)
             assertTrue(blocked.isFailure)
-            assertIs<IllegalStateException>(blocked.exceptionOrNull())
-            assertEquals(0, downloads)
+            val actual = assertIs<PatchBundleSignerChangedException>(blocked.exceptionOrNull())
+            assertEquals(PUBLIC_KEY, actual.signer)
+            assertEquals(1, downloads, "Only an isolated review download is allowed")
             assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+            assertFalse(scopedCache.resolve("signing.key").exists())
+            assertFalse(PatchCache.cachedFile(repo.cacheKey, release, release.assets.first()).exists())
+            assertFalse(scopedCache.listFiles().orEmpty().any { it.name.startsWith(".morphe-signer-review-") })
 
-            // An explicit new trust action selects this exact scoped source;
-            // it does not reassign or delete any old shared-signature records.
-            repo.trustSigningKey(PUBLIC_KEY)
+            // Approval is explicit and scoped; no old shared signing decision
+            // was copied or erased by the signer-only inspection.
+            repo.trustSigningKey(actual.signer)
             val allowed = repo.downloadPatches(release)
             assertTrue(allowed.isSuccess)
-            assertEquals(1, downloads)
+            assertEquals(2, downloads)
             assertEquals(PUBLIC_KEY, repo.signingKey)
             assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
         } finally {
-            PatchCache.sourceDir(repo.cacheKey).deleteRecursively()
+            scopedCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `ambiguous legacy trust cannot be dismissed by an unsigned probe`() = runBlocking {
+        val unsigned = createBundle("unsigned-gitlab-probe", 4)
+        val (release, githubRemote) = releaseWithAsset(
+            "v1.0.0", "unsigned-gitlab.mpp", unsigned,
+        )
+        val gitlabRemote = object : RemotePatchSource by githubRemote {
+            override val provider = PatchProvider.GITLAB
+        }
+        val repo = PatchRepository(gitlabRemote)
+        val legacyKey = File(PatchCache.sourceDir(repoPath), "signing.key")
+            .apply { writeText(OTHER_PUBLIC_KEY) }
+        val scopedCache = PatchCache.sourceDir(repo.cacheKey)
+        try {
+            val result = repo.downloadPatches(release)
+            assertTrue(result.isFailure)
+            assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+            assertTrue(result.exceptionOrNull() is SecurityException)
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+            assertFalse(scopedCache.resolve("signing.key").exists())
+            assertFalse(scopedCache.listFiles().orEmpty().any { it.name.startsWith(".morphe-signer-review-") })
+        } finally {
+            scopedCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `ambiguous signer trust refuses offline cached bundles with no online release`() = runBlocking {
+        val source = object : RemotePatchSource {
+            override val provider = PatchProvider.GITLAB
+            override val repoPath = this@PatchBundleSigningTest.repoPath
+            override suspend fun listReleases(): Result<List<Release>> =
+                Result.failure(IllegalStateException("synthetic offline"))
+            override suspend fun fetchLatestFromManifest(prerelease: Boolean): Result<Release> =
+                Result.failure(IllegalStateException("synthetic offline"))
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset,
+                targetFile: File,
+                onProgress: ((Long, Long?) -> Unit)?,
+            ): Result<File> = Result.failure(IllegalStateException("offline: no download"))
+        }
+        val repo = PatchRepository(source)
+        val legacyKey = File(PatchCache.sourceDir(repoPath), "signing.key")
+            .apply { writeText(OTHER_PUBLIC_KEY) }
+        val scopedCache = PatchCache.sourceDir(repo.cacheKey)
+        try {
+            scopedCache.resolve("v1.0.0__unverified.mpp").writeText("do not load")
+            val result = PatchResolver.resolveRemote(repo, usePreRelease = false)
+            assertNull(result.patchFile)
+            assertIs<PatchResolver.Error.LegacyTrustReviewRequired>(result.error)
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+        } finally {
+            scopedCache.deleteRecursively()
         }
     }
 

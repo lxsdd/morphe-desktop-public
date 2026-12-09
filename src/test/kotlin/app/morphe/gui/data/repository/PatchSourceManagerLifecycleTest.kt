@@ -13,6 +13,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertFailsWith
 
 /** Actual manager operations with an in-memory config seam, never the owner's config.json. */
 class PatchSourceManagerLifecycleTest {
@@ -55,6 +57,42 @@ class PatchSourceManagerLifecycleTest {
             activePatchSourceId = active.id,
             sourceChannelFlagsSeeded = true,
         )
+
+    @Test
+    fun `persisted colliding GitHub sources fail closed at manager initialization`() = runBlocking {
+        val first = source("first", "owner-a/repo")
+        val second = source("second", "owner/a-repo")
+        val store = InMemoryConfig(config(first, second))
+        val client = HttpClient(OkHttp)
+        try {
+            val manager = PatchSourceManager(client, store)
+            manager.initialize()
+            assertNull(manager.getRepositoryForSource(first))
+            assertNull(manager.getRepositoryForSource(second))
+            assertFailsWith<IllegalStateException> {
+                manager.getActiveRepositorySync()
+            }
+            assertEquals(2, manager.allSources.value.count { it.id == "first" || it.id == "second" })
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun `noncolliding source remains available despite unrelated configured GitHub source`() = runBlocking {
+        val first = source("first", "owner-a/repo")
+        val distinct = source("distinct", "owner/b-repo")
+        val store = InMemoryConfig(config(first, distinct))
+        val client = HttpClient(OkHttp)
+        try {
+            val manager = PatchSourceManager(client, store)
+            manager.initialize()
+            assertEquals("owner-a/repo", manager.getActiveRepositorySync().repoPath)
+            assertEquals("owner/b-repo", manager.getRepositoryForSource(distinct)?.repoPath)
+        } finally {
+            client.close()
+        }
+    }
 
     @Test
     fun `remove selected source switches actual manager repository to persisted default`() = runBlocking {

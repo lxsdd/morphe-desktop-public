@@ -54,9 +54,12 @@ class PatchSourceManager(
     suspend fun initialize() {
         configRepository.migrateSourceChannelFlags()
         val source = configRepository.getActivePatchSource()
+        // Snapshot all configured sources before binding a cache. Older
+        // configurations can contain two distinct GitHub origins sharing one
+        // flattened signer/cache directory; block both before any load.
+        refreshEnabledSources()
         cachedActiveSource = source
         cachedActiveRepo = getRepositoryForSource(source)
-        refreshEnabledSources()
         Logger.info("PatchSourceManager initialized with source '${source.name}' (type=${source.type})")
         Logger.info("Enabled sources: ${cachedEnabledSources.joinToString { it.name }}")
     }
@@ -121,6 +124,13 @@ class PatchSourceManager(
     /** Source identity is mandatory: a broken custom URL must never load the official MPP. */
     fun getRepositoryForSource(source: PatchSource): PatchRepository? {
         if (source.type == PatchSourceType.LOCAL) return null
+        if (_allSources.value.any {
+            it.id != source.id &&
+                PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(it, source)
+        }) {
+            Logger.warn("Ambiguous historic GitHub patch cache for source '${source.name}': no signer or MPP will be reused")
+            return null
+        }
         val parsed = source.url?.takeIf { it.isNotBlank() }?.let(RemotePatchSourceFactory::parse)
         val remote = when (source.type) {
             PatchSourceType.DEFAULT -> {

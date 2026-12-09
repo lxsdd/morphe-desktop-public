@@ -10,6 +10,7 @@ import app.morphe.engine.util.Logger
 import app.morphe.patcher.patch.PatchBundleSignature
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -225,17 +226,50 @@ class PatchRepository(
         release: Release,
         onProgress: (Float) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
-        if (hasUnresolvedLegacyTrust()) {
-            return@withContext Result.failure(IllegalStateException(
-                "Legacy signing trust for $repoPath cannot be attributed to " +
-                    "this ${remoteSource.provider} source. Explicitly review and trust its signer; " +
-                    "no cached patch was used or key changed."
-            ))
-        }
         val asset = release.findPatchAsset()
             ?: return@withContext Result.failure(
                 Exception("No .mpp patch files found in release ${release.tagName}")
             )
+
+        if (hasUnresolvedLegacyTrust()) {
+            // The old shared directory may contain a different provider's
+            // key or refusal marker. Never use its cached MPP or claim that
+            // its signature is missing. Inspect a fresh online download in a
+            // unique, non-MPP temporary file, and offer owner review ONLY
+            // of the cryptographically verified *actual* signer.
+            val probe = try {
+                File.createTempFile(".morphe-signer-review-", ".pending", PatchCache.sourceDir(cacheKey))
+            } catch (e: Exception) {
+                return@withContext Result.failure(e)
+            }
+            return@withContext try {
+                val downloaded = remoteSource.downloadAsset(asset, probe) { read, total ->
+                    if (total != null && total > 0) {
+                        onProgress((read.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }.getOrThrow()
+                if (downloaded.canonicalFile != probe.canonicalFile) {
+                    throw SecurityException("Source did not download to the isolated signer-review file")
+                }
+                val observedSigner = PatchBundleSignature.verify(probe)
+                if (observedSigner.isNullOrBlank()) {
+                    Result.failure(SecurityException(
+                        "The source has ambiguous legacy trust and the fresh patch bundle " +
+                            "is unsigned. An unsigned bundle cannot clear that prior trust."
+                    ))
+                } else {
+                    Result.failure(PatchBundleSignerChangedException(observedSigner))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                if (!probe.delete() && probe.exists()) {
+                    Logger.warn("Signer-review temporary download could not be removed from isolated cache")
+                }
+            }
+        }
 
         val refusedFile = File(PatchCache.sourceDir(cacheKey), REFUSED_RELEASE_FILE)
         val releaseMarker = listOf(release.tagName, release.createdAt ?: release.publishedAt.orEmpty(), (readSigningKey() ?: release.publicKey ?: officialSigningKey).orEmpty()).joinToString("|")

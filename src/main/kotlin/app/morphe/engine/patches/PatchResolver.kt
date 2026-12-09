@@ -32,6 +32,7 @@ object PatchResolver {
         data object PinnedTagMissing : Error("Pinned patch source has no version selected")
         data class ReleaseFetchFailed(override val message: String = "Failed to fetch releases") : Error(message)
         data class DownloadFailed(override val message: String) : Error(message)
+        data class LegacyTrustReviewRequired(override val message: String) : Error(message)
         data class SignerChanged(
             val signer: String?,
             override val message: String = "The patch bundle is not signed by the key its source trusts"
@@ -83,13 +84,10 @@ object PatchResolver {
         onDownloadProgress: ((Float) -> Unit)? = null,
         forceRefresh: Boolean = false,
     ): ResolutionResult = withContext(Dispatchers.IO) {
-        if (repo.hasUnresolvedLegacyTrust()) {
-            return@withContext ResolutionResult(error = Error.SignerChanged(
-                signer = null,
-                message = "Existing legacy signer/refusal state for ${repo.repoPath} cannot " +
-                    "be assigned safely to this source. Explicitly review its signer first.",
-            ))
-        }
+        // Online resolution is permitted only to inspect a freshly downloaded
+        // bundle's real signer for an explicit owner decision. The repository
+        // refuses to return or cache that bundle until its scoped key is trusted.
+        // Offline shortcuts below must remain blocked while legacy trust is ambiguous.
         val isPrSource = repo.remoteSource is PullRequestPatchSource
         val release: Release?
         val latestStableTag: String?
@@ -242,6 +240,12 @@ object PatchResolver {
         strictPin: Boolean,
         cause: Throwable? = null,
     ): ResolutionResult {
+        if (repo.hasUnresolvedLegacyTrust()) {
+            return ResolutionResult(error = Error.LegacyTrustReviewRequired(
+                "Legacy signer/refusal state for ${repo.repoPath} is ambiguous. " +
+                    "An online signed bundle must be reviewed before any offline cache can be used."
+            ))
+        }
         val cachedForTag = PatchCache.findCachedByVersion(repo.cacheKey, pinnedTag)
         if (cachedForTag != null) {
             val isPrSource = repo.remoteSource is PullRequestPatchSource
@@ -261,6 +265,12 @@ object PatchResolver {
     }
 
     private fun offlineOrError(repo: PatchRepository, cause: Throwable? = null): ResolutionResult {
+        if (repo.hasUnresolvedLegacyTrust()) {
+            return ResolutionResult(error = Error.LegacyTrustReviewRequired(
+                "Legacy signer/refusal state for ${repo.repoPath} is ambiguous. " +
+                    "An online signed bundle must be reviewed before any offline cache can be used."
+            ))
+        }
         val prSource = repo.remoteSource as? PullRequestPatchSource
         val cached = PatchCache.findLatestCachedFile(repo.cacheKey, prSource?.prNumber)
         return if (cached != null) {

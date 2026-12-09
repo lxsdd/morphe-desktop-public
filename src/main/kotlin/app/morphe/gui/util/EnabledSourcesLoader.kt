@@ -292,6 +292,7 @@ object EnabledSourcesLoader {
             is PatchResolver.Error.SignerChanged -> Res.string.sources_signing_key_changed_named to listOf(source.name)
             PatchResolver.Error.PinnedTagMissing -> Res.string.source_error_pinned_no_version to emptyList()
             is PatchResolver.Error.PinnedTagNotFound,
+            is PatchResolver.Error.LegacyTrustReviewRequired,
             is PatchResolver.Error.DownloadFailed -> null to emptyList()
         }
 

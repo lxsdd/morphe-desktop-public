@@ -45,6 +45,32 @@ class PatchSourceDuplicateGuardPortTest {
     }
 
     @Test
+    fun `different GitHub repository names cannot reuse one legacy signer cache directory`() {
+        val first = github("first", "https://github.com/owner-a/repo")
+        val colliding = github("second", "https://github.com/owner/a-repo")
+        val safe = github("third", "https://github.com/owner/b-repo")
+        assertFalse(PatchSourceDuplicateGuard.sameSource(first, colliding))
+        assertTrue(PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(first, colliding))
+        assertFalse(PatchSourceDuplicateGuard.addIfUnique(listOf(first), colliding).added)
+        assertTrue(PatchSourceDuplicateGuard.addIfUnique(listOf(first), safe).added)
+        assertFalse(PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(first, safe))
+    }
+
+    @Test
+    fun `PR and GitLab sources remain addable despite legacy GitHub slash alias`() {
+        val first = github("first", "https://github.com/owner-a/repo")
+        val pr = github("pr", "https://github.com/owner/a-repo/pull/42")
+        val gitlab = PatchSource(
+            id = "gitlab", name = "gitlab", type = PatchSourceType.GITLAB,
+            url = "https://gitlab.com/owner/a-repo",
+        )
+        assertFalse(PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(first, pr))
+        assertFalse(PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(first, gitlab))
+        assertTrue(PatchSourceDuplicateGuard.addIfUnique(listOf(first), pr).added)
+        assertTrue(PatchSourceDuplicateGuard.addIfUnique(listOf(first), gitlab).added)
+    }
+
+    @Test
     fun `identical local path is not added twice`() {
         val original = PatchSource(
             id = "local-one", name = "local-one", type = PatchSourceType.LOCAL, filePath = "safe-fixture.mpp"

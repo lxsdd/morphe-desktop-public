@@ -200,6 +200,45 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         self.assertIn("repo.hasUnresolvedLegacyTrust()", resolver)
         self.assertIn("PatchCache.unresolvedLegacyTrust(parsed.repoPath, cacheKey)", cli)
 
+    def test_legacy_github_cache_collision_is_denied_before_use(self):
+        guard = Path(
+            "src/main/kotlin/app/morphe/gui/data/repository/PatchSourceDuplicateGuard.kt"
+        ).read_text(encoding="utf-8")
+        manager = Path(
+            "src/main/kotlin/app/morphe/gui/data/repository/PatchSourceManager.kt"
+        ).read_text(encoding="utf-8")
+        config = Path(
+            "src/main/kotlin/app/morphe/gui/data/repository/ConfigRepository.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("fun sharesAmbiguousLegacyGitHubCache(", guard)
+        self.assertIn("a.first != b.first && a.second == b.second", guard)
+        self.assertIn("sameSource(it, candidate) || sharesAmbiguousLegacyGitHubCache(it, candidate)", guard)
+        self.assertIn("PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(it, newSource)", config)
+        self.assertIn("PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(it, source)", manager)
+        self.assertLess(manager.index("refreshEnabledSources()", manager.index("suspend fun initialize()")),
+                        manager.index("cachedActiveRepo = getRepositoryForSource(source)", manager.index("suspend fun initialize()")))
+        self.assertIn("return null", manager.split("fun getRepositoryForSource(source:", 1)[1])
+
+    def test_legacy_trust_review_surfaces_real_signer_not_unsigned_artifact(self):
+        repository = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt"
+        ).read_text(encoding="utf-8")
+        resolver = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchResolver.kt"
+        ).read_text(encoding="utf-8")
+        loader = Path(
+            "src/main/kotlin/app/morphe/gui/util/EnabledSourcesLoader.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn('File.createTempFile(".morphe-signer-review-", ".pending"', repository)
+        self.assertIn("remoteSource.downloadAsset(asset, probe)", repository)
+        self.assertIn("PatchBundleSignature.verify(probe)", repository)
+        self.assertIn("PatchBundleSignerChangedException(observedSigner)", repository)
+        self.assertIn("if (observedSigner.isNullOrBlank())", repository)
+        self.assertIn("probe.delete()", repository)
+        self.assertIn("Error.LegacyTrustReviewRequired(", resolver)
+        self.assertNotIn('signer = null,\n                message = "Existing legacy signer/refusal state', resolver)
+        self.assertIn("is PatchResolver.Error.LegacyTrustReviewRequired,", loader)
+
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional
         # and CI-validated 2.7 API migration. Fail closed on partial upgrades.

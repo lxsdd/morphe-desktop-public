@@ -293,6 +293,16 @@ open class ConfigRepository {
             updated
         }
 
+        // Do not let an endpoint edit create an ambiguous legacy GitHub
+        // directory shared with another source's signer and MPP cache.
+        if (current.patchSource.any {
+            it.id != existing.id &&
+                PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(it, newSource)
+        }) {
+            Logger.warn("Refused source endpoint update: ambiguous legacy GitHub cache directory")
+            return
+        }
+
         val updatedPrefs = if (existing.usePreRelease != updated.usePreRelease) {
             val newMode = if (updated.usePreRelease) FollowMode.FOLLOW_DEV else FollowMode.FOLLOW_STABLE
             current.sourceVersionPrefs + (updated.id to SourceVersionPref(mode = newMode))
