@@ -520,6 +520,7 @@
     <string name="source_error_patcher_incompatible">Diese Quelle benötigt Patcher %1$s, Morphe %2$s nutzt %3$s. Wählen Sie eine kompatible Quellversion.</string>
     <string name="source_error_patcher_legacy_major">Veraltete Quelle: benötigt Patcher %1$s, Morphe nutzt %2$s. Eine Version dieser Quelle für den aktuellen Patcher verwenden; ein Morphe-Update macht alte 1.x-Bundles nicht kompatibel.</string>
     <string name="source_error_patcher_requires_newer">Quelle benötigt Patcher %1$s, Morphe nutzt %2$s. Kompatible Quellversion oder Morphe mit passender Patcher-Version verwenden.</string>
+    <string name="source_error_bundle_linkage">Dieses Patch-Bundle konnte die benötigte Klasse %1$s nicht laden. Möglicherweise muss der Quellenautor das Bundle aktualisieren; dies beweist keinen Patcher-Versionskonflikt.</string>
     <string name="source_error_patcher_unknown">Quelle ist mit Patcher %1$s inkompatibel. Unterstützte Version prüfen; Kompatibilitäts- und Signaturprüfungen nicht umgehen.</string>
     <string name="version_label_local">Lokal</string>
     <string name="version_label_unknown">Kanal ungeprüft</string>

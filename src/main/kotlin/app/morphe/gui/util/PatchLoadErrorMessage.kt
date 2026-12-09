@@ -8,6 +8,8 @@ package app.morphe.gui.util
 import androidx.compose.runtime.Composable
 import app.morphe.engine.GitHubPatMissingException
 import app.morphe.engine.PatchBundleIncompatibleException
+import app.morphe.engine.PatchBundleLinkageException
+import app.morphe.engine.failedClass
 import app.morphe.engine.PatchSourceLoadException
 import app.morphe.engine.PatcherCompatibility
 import app.morphe.engine.PatcherRequirementDirection
@@ -83,6 +85,9 @@ private inline fun <T> mapPatchLoadError(
     is PatchBundleSignerChangedException ->
         onResource(Res.string.sources_management_signing_key_changed_hint, emptyArray())
 
+    is PatchBundleLinkageException ->
+        onResource(Res.string.source_error_bundle_linkage, arrayOf(e.failedClass))
+
     is PatchBundleIncompatibleException -> {
         val (resource, args) = incompatibleBundleDisplay(e)
         onResource(resource, args)
@@ -97,8 +102,10 @@ private inline fun <T> mapPatchLoadError(
                 val (resource, args) = incompatibleBundleDisplay(cause)
                 onResource(resource, args)
             }
+            cause is PatchBundleLinkageException ->
+                onResource(Res.string.source_error_bundle_linkage, arrayOf(cause.failedClass))
             cause is LinkageError ->
-                onResource(Res.string.source_error_patcher_unknown, arrayOf(PatcherCompatibility.currentPatcherVersion ?: "?"))
+                onResource(Res.string.source_error_bundle_linkage, arrayOf(cause.failedClass))
             e.message?.contains("A GitHub PAT is required", ignoreCase = true) == true ->
                 onResource(Res.string.source_error_github_pat_required, emptyArray())
             e.message?.contains("No artifacts found", ignoreCase = true) == true ||
@@ -109,7 +116,7 @@ private inline fun <T> mapPatchLoadError(
     }
 
     is LinkageError ->
-        onResource(Res.string.source_error_patcher_unknown, arrayOf(PatcherCompatibility.currentPatcherVersion ?: "?"))
+        onResource(Res.string.source_error_bundle_linkage, arrayOf(e.failedClass))
 
     else -> when {
         e.message?.contains("A GitHub PAT is required", ignoreCase = true) == true ->

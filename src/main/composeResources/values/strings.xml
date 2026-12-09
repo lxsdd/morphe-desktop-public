@@ -540,6 +540,7 @@
     <string name="source_error_patcher_incompatible">This source requires Patcher %1$s; Morphe %2$s uses %3$s. Choose a compatible source release.</string>
     <string name="source_error_patcher_legacy_major">Outdated source: requires Patcher %1$s; Morphe uses %2$s. Select a version of this source built for the current Patcher; updating Morphe will not make old 1.x bundles compatible.</string>
     <string name="source_error_patcher_requires_newer">Source requires Patcher %1$s; Morphe uses %2$s. Choose a compatible source release or a Morphe version that actually includes the required Patcher.</string>
+    <string name="source_error_bundle_linkage">This patch bundle could not load required class %1$s. The source author may need to update the bundle; this alone does not prove a Patcher version mismatch.</string>
     <string name="source_error_patcher_unknown">Source is incompatible with Patcher %1$s. Check its supported Patcher version; do not bypass compatibility or signer checks.</string>
     <string name="version_label_local">Local</string>
     <string name="version_label_unknown">Channel unverified</string>

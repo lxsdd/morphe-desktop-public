@@ -194,10 +194,15 @@ class PatchSourceManager(
         _sourceVersion.value++
     }
 
-    /** Updates patch source configuration and invalidates cached repository. */
+    /** Keep release caches on a name/channel edit; only a changed endpoint
+     * (provider/type or URL) can invalidate the existing repository instance.
+     */
     suspend fun updateSource(updated: PatchSource) {
+        val previous = _allSources.value.firstOrNull { it.id == updated.id }
         configRepository.updatePatchSource(updated)
-        repositories.remove(updated.id)
+        if (previous == null || previous.type != updated.type || previous.url != updated.url) {
+            repositories.remove(updated.id)
+        }
         if (cachedActiveSource?.id == updated.id) {
             cachedActiveSource = updated
             cachedActiveRepo = getRepositoryForSource(updated)
@@ -209,10 +214,14 @@ class PatchSourceManager(
     /** Syncs the official source name from the bundle manifest if different. */
     suspend fun syncSourceNameIfChanged(sourceId: String, newName: String) {
         val current = _allSources.value.firstOrNull { it.id == sourceId } ?: return
-        if (current.name != newName && newName.isNotBlank() && !PatchSourceNaming.isRawOrCorruptedName(newName)) {
+        if (current.name != newName && newName.isNotBlank() &&
+            !PatchSourceNaming.isRawOrCorruptedName(newName) &&
+            !PatchSourceNaming.keepConfiguredName(current.name, current.url, current.filePath)
+        ) {
             Logger.info("Syncing patch source '${current.name}' (id=$sourceId) name from manifest -> '$newName'")
             configRepository.updatePatchSource(current.copy(name = newName))
-            repositories.remove(sourceId)
+            // A display-name correction must not discard an otherwise valid
+            // parsed bundle or the repository's signer/release cache.
             refreshEnabledSources()
             _sourceVersion.value++
         }

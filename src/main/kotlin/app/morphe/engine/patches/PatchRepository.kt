@@ -9,6 +9,7 @@ import app.morphe.engine.model.Release
 import app.morphe.engine.util.Logger
 import app.morphe.patcher.patch.PatchBundleSignature
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,6 +36,7 @@ class PatchRepository(
     companion object {
         private const val CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes
         private const val FAILURE_TTL_MS = 10 * 1000L // 10 seconds to coalesce concurrent callers on failure
+        private const val MANIFEST_FAILURE_TTL_MS = 5 * 60 * 1000L
         private const val SIGNING_KEY_FILE = "signing.key"
         private const val REFUSED_RELEASE_FILE = "refused-release"
     }
@@ -45,6 +47,11 @@ class PatchRepository(
     private var lastFailureResult: Result<List<Release>>? = null
     private var cacheTimestamp: Long = 0L
     private var lastCacheHitLogTimestamp: Long = 0L
+
+    // Failures and successful manifests are channel-specific, so an absent
+    // stable metadata file does not disable experimental source discovery.
+    private val cachedManifests = ConcurrentHashMap<Boolean, Pair<Long, Release>>()
+    private val failedManifests = ConcurrentHashMap<Boolean, Long>()
 
     /** Fetches releases, returning cached results unless expired or [forceRefresh] is true. */
     suspend fun fetchReleases(forceRefresh: Boolean = false): Result<List<Release>> =
@@ -133,7 +140,33 @@ class PatchRepository(
         forceRefresh: Boolean = false,
     ): Result<Release?> =
         withContext(Dispatchers.IO) {
-            remoteSource.fetchLatestFromManifest(prerelease).getOrNull()?.let {
+            val now = System.currentTimeMillis()
+            val cached = cachedManifests[prerelease]?.takeIf {
+                !forceRefresh && now - it.first < CACHE_TTL_MS
+            }?.second
+            val skipFailedManifest = !forceRefresh &&
+                failedManifests[prerelease]?.let { now - it < MANIFEST_FAILURE_TTL_MS } == true
+            val manifest = when {
+                cached != null -> cached
+                skipFailedManifest -> {
+                    Logger.info("Skipping recently failed patches-bundle.json for $repoPath; using releases API")
+                    null
+                }
+                else -> remoteSource.fetchLatestFromManifest(prerelease).fold(
+                    onSuccess = { release ->
+                        cachedManifests[prerelease] = System.currentTimeMillis() to release
+                        failedManifests.remove(prerelease)
+                        release
+                    },
+                    onFailure = {
+                        // This is a cache hint, not a verified freshness result.
+                        // Explicit refresh always retries the actual endpoint.
+                        failedManifests[prerelease] = System.currentTimeMillis()
+                        null
+                    },
+                )
+            }
+            manifest?.let {
                 Logger.info("Latest ${if (prerelease) "dev" else "stable"} via patches-bundle.json: ${it.tagName}")
                 val release = if (repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true)) {
                     it.copy(publicKey = it.publicKey ?: RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY)
@@ -257,6 +290,9 @@ class PatchRepository(
     /** Deletes cached releases and on-disk patch files. */
     fun clearCache(): Boolean {
         cachedReleases = null
+        lastFailureResult = null
+        cachedManifests.clear()
+        failedManifests.clear()
         cacheTimestamp = 0L
         lastCacheHitLogTimestamp = 0L
         return PatchCache.clearSource(repoPath)

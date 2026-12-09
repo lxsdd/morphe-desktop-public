@@ -105,10 +105,57 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
             self.patch_engine.index("val merger = ApkMerger("),
         )
 
+    def test_current_source_manifest_cache_is_failure_scoped_and_refreshable(self):
+        repository = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt"
+        ).read_text(encoding="utf-8")
+        for marker in (
+            "MANIFEST_FAILURE_TTL_MS = 5 * 60 * 1000L",
+            "cachedManifests = ConcurrentHashMap<Boolean, Pair<Long, Release>>()",
+            "failedManifests = ConcurrentHashMap<Boolean, Long>()",
+            "!forceRefresh &&",
+            "failedManifests[prerelease]",
+            "remoteSource.fetchLatestFromManifest(prerelease)",
+            "fallbackPublishedBundleRelease(list, prerelease)",
+            "cachedManifests.clear()",
+            "failedManifests.clear()",
+        ):
+            self.assertIn(marker, repository)
+        self.assertIn("auditPublishedReleases()", repository)
+
+    def test_linkage_is_not_falsely_reported_as_new_patcher_requirement(self):
+        loader = self.multi
+        compatibility = Path(
+            "src/main/kotlin/app/morphe/engine/PatcherCompatibility.kt"
+        ).read_text(encoding="utf-8")
+        presenter = Path(
+            "src/main/kotlin/app/morphe/gui/util/PatchLoadErrorMessage.kt"
+        ).read_text(encoding="utf-8")
+        rules = Path("proguard-rules.pro").read_text(encoding="utf-8")
+        self.assertIn("e is LinkageError -> PatchBundleLinkageException(", loader)
+        self.assertIn("failedClass = e.failedClass", loader)
+        self.assertIn("class PatchBundleLinkageException(", compatibility)
+        self.assertIn("source_error_bundle_linkage", presenter)
+        self.assertIn("-keep class org.slf4j.** { *; }", rules)
+        self.assertNotIn("-keep class org.slf4j.nop.** { *; }", rules)
+
+    def test_custom_source_name_survives_manifest_sync_without_discarding_cache(self):
+        names = Path(
+            "src/main/kotlin/app/morphe/gui/util/PatchSourceNaming.kt"
+        ).read_text(encoding="utf-8")
+        manager = Path(
+            "src/main/kotlin/app/morphe/gui/data/repository/PatchSourceManager.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("fun keepConfiguredName(", names)
+        self.assertIn("previous.type != updated.type || previous.url != updated.url", manager)
+        self.assertIn("!PatchSourceNaming.keepConfiguredName(current.name, current.url, current.filePath)", manager)
+        body = manager.split("suspend fun syncSourceNameIfChanged(", 1)[1]
+        self.assertNotIn("repositories.remove(sourceId)", body)
+
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional
         # and CI-validated 2.7 API migration. Fail closed on partial upgrades.
-        self.assertIn('morphe-patcher = "2.7.0"', self.versions)
+        self.assertIn('morphe-patcher = "2.8.2"', self.versions)
         self.assertIn('arsclib = "e016e76dcc"', self.versions)
         self.assertNotIn('morphe-patcher = "2.5.0"', self.versions)
         self.assertIn("merger.mergeBundle(", self.patch_engine)

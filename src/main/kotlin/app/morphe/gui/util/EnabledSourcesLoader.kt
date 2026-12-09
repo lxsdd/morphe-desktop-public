@@ -137,8 +137,11 @@ object EnabledSourcesLoader {
                     )
                     val file = resolvedSource.patchFile
                     val manifestName = file?.let { PatchBundleLoader.extractName(it) }
-                    val effectiveName = manifestName?.takeUnless { it.isBlank() || PatchSourceNaming.isRawOrCorruptedName(it) }
-                        ?: PatchSourceNaming.suggestNameFromUrl(source.url)
+                    val effectiveName = source.name.takeIf {
+                        PatchSourceNaming.keepConfiguredName(it, source.url, source.filePath)
+                    } ?: manifestName?.takeUnless {
+                        it.isBlank() || PatchSourceNaming.isRawOrCorruptedName(it)
+                    } ?: PatchSourceNaming.suggestNameFromUrl(source.url)
                         ?: source.name
                     if (effectiveName != resolvedSource.source.name) {
                         resolvedSource.copy(source = resolvedSource.source.copy(name = effectiveName))
@@ -171,8 +174,8 @@ object EnabledSourcesLoader {
         val inputs = resolved.mapNotNull { res ->
             val file = res.patchFile ?: return@mapNotNull null
             val manifestName = PatchBundleLoader.extractName(file)
-            val effectiveName = manifestName?.takeUnless { it.isBlank() }
-                ?: res.source.name.takeUnless { PatchSourceNaming.isRawOrCorruptedName(it) }
+            val effectiveName = res.source.name.takeIf { !PatchSourceNaming.isRawOrCorruptedName(it) }
+                ?: manifestName?.takeUnless { it.isBlank() || PatchSourceNaming.isRawOrCorruptedName(it) }
                 ?: PatchSourceNaming.resolveSourceName(file = file, candidateName = res.source.name)
             MultiSourceLoader.SourceInput(
                 sourceId = res.source.id,

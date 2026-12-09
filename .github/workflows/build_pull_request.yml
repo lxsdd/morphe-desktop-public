@@ -87,20 +87,20 @@ jobs:
           # Additional remote release fixtures: exact SHA-256 bound, read-only.
           official23="$RUNNER_TEMP/official23-patches-2.3.0.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.3.0/patches-2.3.0.mpp' -o "$official23"
-          echo "1c37549274a2b6cf7f2e3e099d9b8cb641880b8a7dac323a95638a06bb4509a9  $official23" | sha256sum -c -
+            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.5.0/patches-2.5.0.mpp' -o "$official23"
+          echo "e9add83341dca919f32dc565a52aadbec3abd55cea47745bdc0f7e84a49a0412  $official23" | sha256sum -c -
           echo "MORPHE_OFFICIAL_LATEST_PATCHES_TEST_FILE=$official23" >> "$GITHUB_ENV"
           # SHA-256 pinned official experimental bundle probes new Patcher 2.5.0 APIs.
           # This fixture is read-only; it is NOT accepted as a user app-update.
           experimental="$RUNNER_TEMP/official-patches-2.4.0-dev.7.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.4.0-dev.7/patches-2.4.0-dev.7.mpp' -o "$experimental"
-          echo "f904d0cb74ca98562d4e0e4f2ab61d7d62d72b7504ef3bc0d1ae0309074b9056  $experimental" | sha256sum -c -
+            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.6.0-dev.7/patches-2.6.0-dev.7.mpp' -o "$experimental"
+          echo "544ca2f3d216e315fa08048917f5d4d971e53c46a4d8a55ecb3d7b531b53c686  $experimental" | sha256sum -c -
           echo "MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE=$experimental" >> "$GITHUB_ENV"
           piko="$RUNNER_TEMP/piko-patches-3.11.1.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/crimera/piko/releases/download/v3.11.1/patches-3.11.1.mpp' -o "$piko"
-          echo "dde8e119e2ab0d13f8245a63385581fc1a5eb8016d66f63c31ddd75f2729953b  $piko" | sha256sum -c -
+            'https://github.com/crimera/piko/releases/download/v3.12.0/patches-3.12.0.mpp' -o "$piko"
+          echo "e6063385099855f92cc88214930a2e584f98a63ae316f07e38bfaeb7bf170b9c  $piko" | sha256sum -c -
           echo "MORPHE_PIKO_PATCHES_TEST_FILE=$piko" >> "$GITHUB_ENV"
           froggo="$RUNNER_TEMP/froggo-patches-1.2.4.mpp"
           curl -fL --retry 2 --connect-timeout 20 \

@@ -27,7 +27,7 @@ class OfficialStablePatchBundleSmokeTest {
             ?.takeIf { it.isNotBlank() } ?: return@runBlocking
         val file = File(path)
         assertTrue(file.isFile && file.length() > 1024)
-        assertEquals("2.7.0", PatcherCompatibility.currentPatcherVersion)
+        assertEquals("2.8.2", PatcherCompatibility.currentPatcherVersion)
         assertEquals(
             RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY,
             PatchBundleSignature.verify(file),
@@ -79,7 +79,7 @@ class OfficialStablePatchBundleSmokeTest {
             MultiSourceLoader.SourceInput("official", "Morphe Patches", official),
         )
         assertTrue(fixtures.all { it.patchFile.isFile && it.patchFile.length() > 1024 })
-        assertEquals("2.7.0", PatcherCompatibility.currentPatcherVersion)
+        assertEquals("2.8.2", PatcherCompatibility.currentPatcherVersion)
         assertNull(PatchBundleSignature.verify(amazon), "Unexpected signer change requires trust review")
         assertEquals("1.8.0", PatcherCompatibility.requiredPatcherVersion(amazon))
         riky?.let { assertEquals("1.8.0", PatcherCompatibility.requiredPatcherVersion(it)) }
@@ -119,7 +119,7 @@ class OfficialStablePatchBundleSmokeTest {
     }
 
     /**
-     * Load five available, independently pinned current MPP releases with Patcher 2.7.0.
+     * Load five available, independently pinned current MPP releases with Patcher 2.8.2.
      * The previous SoundCloud fixture is excluded only because its source repository
      * was blocked by GitHub; do not fetch from an untrusted substitute.
      * A listed version is only qualified if actual loaded patch metadata exposes it.
@@ -128,8 +128,8 @@ class OfficialStablePatchBundleSmokeTest {
     @Test
     fun latestOfficialAndCommunityBundleRuntimeAndTargets() = runBlocking {
         val sourceEnv = listOf(
-            Triple("official23", "Official Patches 2.3.0", "MORPHE_OFFICIAL_LATEST_PATCHES_TEST_FILE"),
-            Triple("piko", "Piko 3.11.1", "MORPHE_PIKO_PATCHES_TEST_FILE"),
+            Triple("official25", "Official Patches 2.5.0", "MORPHE_OFFICIAL_LATEST_PATCHES_TEST_FILE"),
+            Triple("piko", "Piko 3.12.0", "MORPHE_PIKO_PATCHES_TEST_FILE"),
             Triple("froggo", "Froggo GitHub-latest 1.2.4", "MORPHE_FROGGO_PATCHES_TEST_FILE"),
             Triple("patchedup", "Patched-Up 1.10.0", "MORPHE_PATCHEDUP_PATCHES_TEST_FILE"),
             Triple("aliexpress", "AliExpress 1.0.7", "MORPHE_ALIEXPRESS_PATCHES_TEST_FILE"),
@@ -140,18 +140,18 @@ class OfficialStablePatchBundleSmokeTest {
         val inputs = sourceEnv.mapIndexed { idx, (id, name, _) ->
             MultiSourceLoader.SourceInput(id, name, File(files[idx]!!))
         }
-        assertEquals("2.7.0", PatcherCompatibility.currentPatcherVersion)
+        assertEquals("2.8.2", PatcherCompatibility.currentPatcherVersion)
         assertTrue(inputs.all { it.patchFile.isFile && it.patchFile.length() > 1024 })
         inputs.forEach { assertNull(PatcherCompatibility.incompatibilityMessage(it.patchFile)) }
         val loaded = MultiSourceLoader.load(inputs)
         assertEquals(inputs.map { it.sourceId }, loaded.perSource.map { it.sourceId })
         val targets = mapOf(
-            "official23" to listOf(
-                "com.google.android.youtube" to "21.45.82",
-                "com.google.android.apps.youtube.music" to "9.46.51",
-                "com.reddit.frontpage" to "2026.46.0",
+            "official25" to listOf(
+                "com.google.android.youtube" to "21.47.483",
+                "com.google.android.apps.youtube.music" to "9.47.52",
+                "com.reddit.frontpage" to "2026.49.0",
             ),
-            "piko" to listOf("com.instagram.android" to "452.1.0.53.64"),
+            "piko" to listOf("com.instagram.android" to "456.0.0.53.78"),
             "froggo" to listOf("com.facebook.katana" to "573.0.0.37.74"),
             "patchedup" to listOf("com.ebay.kleinanzeigen" to "2026.16.1"),
             "aliexpress" to listOf("com.alibaba.aliexpresshd" to "8.162.8"),
@@ -177,17 +177,17 @@ class OfficialStablePatchBundleSmokeTest {
      * This is a compatibility qualification, not a patch recommendation or APK write.
      */
     @Test
-    fun experimentalOfficialBundleLoadsWithPatcher270AndKeepsSigner() = runBlocking {
+    fun experimentalOfficialBundleLoadsWithPatcher282AndKeepsSigner() = runBlocking {
         val fixture = System.getenv("MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE")
             ?.takeIf { it.isNotBlank() } ?: return@runBlocking
         val file = File(fixture)
         assertTrue(file.isFile && file.length() > 1024)
-        assertEquals("2.7.0", PatcherCompatibility.currentPatcherVersion)
+        assertEquals("2.8.2", PatcherCompatibility.currentPatcherVersion)
         assertEquals(RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY,
             PatchBundleSignature.verify(file))
         assertNull(PatcherCompatibility.incompatibilityMessage(file))
         val loaded = MultiSourceLoader.load(
-            listOf(MultiSourceLoader.SourceInput("official-experimental", "Official Patches 2.4.0-dev.7", file))
+            listOf(MultiSourceLoader.SourceInput("official-experimental", "Official Patches 2.6.0-dev.7", file))
         )
         val source = loaded.perSource.single()
         assertTrue(source.isSuccess, "Experimental official MPP could not load: ${source.error?.readableMessage()}")

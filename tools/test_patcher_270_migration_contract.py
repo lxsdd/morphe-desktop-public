@@ -44,7 +44,7 @@ class Patcher270MigrationContractTest(unittest.TestCase):
 
     def test_exact_pins_and_public_build_only(self):
         deps = Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
-        self.assertIn('morphe-patcher = "2.7.0"', deps)
+        self.assertIn('morphe-patcher = "2.8.2"', deps)
         self.assertIn('arsclib = "e016e76dcc"', deps)
         # The strict monotonic release gate handles exact candidate ordering;
         # this structural contract must not pin the previous published beta.
@@ -57,7 +57,7 @@ class Patcher270MigrationContractTest(unittest.TestCase):
         self.assertNotIn("actions/upload-artifact", wf)
         rel = Path(".github/workflows/public_preview_delivery.yml").read_text()
         self.assertIn("github.actor == github.repository_owner", rel)
-        self.assertIn("CURRENT_PATCHER_VERSION=2.7.0", rel)
+        self.assertIn("CURRENT_PATCHER_VERSION=2.8.2", rel)
 
     def test_native_signed_bundle_source_path_remains_in_place(self):
         loader = text("engine/patches/PatchBundleLoader.kt")

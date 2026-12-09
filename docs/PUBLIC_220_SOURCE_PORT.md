@@ -1,4 +1,47 @@
-# Morphe Desktop 2.2.0 / Patcher 2.7.0 — public-source compatibility candidate
+# Morphe Desktop Custom 2.2 / Patcher 2.8.2 — public-source compatibility candidate
+
+## 2026-12-09 — Beta.16 candidate: Patcher 2.8.2 and source-load truth (UNRELEASED)
+
+Verified upstream Desktop dev 5f08a863941c3bb496b5a5f5639b47e69b4171f1
+(09 Dec) and published Patcher stable 2.8.2, official Patches stable 2.5.0,
+experimental 2.6.0-dev.7 and Piko stable 3.12.0. These source releases
+are NOT automatically app updates, and experimental APK versions remain
+separately marked. Upgrade only to stable Patcher 2.8.2; do not silently
+adopt 2.9 experimental APIs or unreviewed signed self-updating.
+
+Port targeted upstream source lifecycle fixes: preserve intentional
+source display-name overrides; a rename/channel edit retains its existing
+repository/release/signature cache, while changed type/URL invalidates it.
+Cache successful manifests and manifest failure hints per stable/dev
+channel for at most 5 min, with explicit forceRefresh bypass. Explicit
+online release audits remain separate, never "source current" from stale
+cache. Keep classloader/slf4j symbols and report missing linked classes
+as linkage errors, not falsely as a Patcher-version mismatch; true newer
+manifest requirements still fail closed.
+
+Public Ubuntu CI uses SHA256-pinned real stable official 2.5.0, experimental
+official 2.6.0-dev.7, Piko 3.12.0, legacy official 2.1.0, legacy Amazon,
+Froggo 1.2.4, Patched-Up 1.10.0 and AliExpress 1.0.7 MPPs. Real bundles
+are read only, do not imply any APK patch/install success, app availability,
+source signer enrollment or owner device acceptance. Regression tests
+cover explicit refresh after failure, channel isolation, custom source
+names and distinct linkage diagnostics.
+
+Codeberg/Gitea provider support and the extensive new upstream add/edit
+source UI are separate review candidates, not claimed implemented by
+these narrowly verified changes. The upstream 09 Dec GmsCore/Cast fix
+belongs to the separate officially authorized Casting product route and
+is not imported here without its own qualification.
+
+Both existing OPEN+DRAFT routes only, private canonical source and
+public free-CI mirror kept byte-identical for all src/ and shared Gradle
+files. No new writer, branch, merge, paid private CI, protected signer,
+key trust, APK write, device action, zip distribution, older-release
+cleanup or owner release approval implied. Source-only beta.16 candidate
+must pass new exact public four-job CI and runtime/owner boundaries
+before any separately approved publication.
+
+---
 
 ## 2026-12-01 — Owner-approved beta.15 release retirement (PENDING OWNER-ACTOR LABEL)
 
