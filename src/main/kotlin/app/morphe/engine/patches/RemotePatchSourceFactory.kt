@@ -81,8 +81,10 @@ object RemotePatchSourceFactory {
         val releaseTag = if (isGithub && parts.size >= 5 &&
             parts[2] in listOf("release", "releases") && parts[3] == "tag"
         ) parts[4] else if (isGitlab && parts.size >= 5 &&
-            parts[2] in listOf("-", "releases") && parts[3] == "releases"
-        ) parts[4] else null
+            parts[2] == "-" && parts[3] == "releases"
+        ) parts[4] else if (isGitlab && parts.size >= 4 &&
+            parts[2] == "releases"
+        ) parts[3] else null
         return parsed.copy(pinnedTag = releaseTag)
     }
 

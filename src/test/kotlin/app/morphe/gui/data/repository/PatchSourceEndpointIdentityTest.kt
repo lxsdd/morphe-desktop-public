@@ -48,6 +48,12 @@ class PatchSourceEndpointIdentityTest {
         assertEquals("v1.2.3", RemotePatchSourceFactory.parse(
             "https://github.com/owner/repo/releases/tag/v1.2.3"
         )?.pinnedTag)
+        assertEquals("v1.2.4", RemotePatchSourceFactory.parse(
+            "https://gitlab.com/owner/repo/releases/v1.2.4"
+        )?.pinnedTag)
+        assertEquals("v1.2.5", RemotePatchSourceFactory.parse(
+            "https://gitlab.com/owner/repo/-/releases/v1.2.5"
+        )?.pinnedTag)
     }
 
     @Test
