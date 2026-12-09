@@ -282,5 +282,27 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         self.assertIn("SplitBundleArchiveGuard.validate(inputApk)", self.patch_engine)
 
 
+    def test_remote_patch_cache_paths_and_cached_signers_fail_closed(self):
+        cache = Path("src/main/kotlin/app/morphe/engine/patches/PatchCache.kt").read_text(encoding="utf-8")
+        repo = Path("src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt").read_text(encoding="utf-8")
+        for marker in (
+            "fun cachedFileName(release: Release, asset: ReleaseAsset): String",
+            "requirePortableCacheComponent(release.tagName",
+            "requirePortableCacheComponent(asset.name",
+            "containedCacheFile(sourceDir(repoPath), name)",
+            "!java.nio.file.Files.isSymbolicLink(candidate.toPath())",
+            "candidate.canonicalFile.parentFile == parent",
+        ):
+            self.assertIn(marker, cache)
+        self.assertIn("val targetFile = runCatching { PatchCache.cachedFile(cacheKey, release, asset) }", repo)
+        self.assertIn("file.canonicalFile != targetFile.canonicalFile", repo)
+        cache_hit = repo.split("PatchCache.getCachedFile(cacheKey, release)?.let { cachedFile ->", 1)[1]
+        cache_hit = cache_hit.split("val result = remoteSource.downloadAsset(asset, targetFile)", 1)[0]
+        self.assertIn("verifyCachedBundleForOffline(cachedFile)", cache_hit)
+        self.assertNotIn("requireTrustedSigner(", cache_hit)
+        self.assertNotIn("PatchBundleSignerChangedException(", cache_hit)
+        self.assertNotIn("cachedFile.delete()", cache_hit)
+
+
 if __name__ == "__main__":
     unittest.main()

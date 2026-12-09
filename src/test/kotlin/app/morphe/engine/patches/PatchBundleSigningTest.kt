@@ -210,7 +210,7 @@ class PatchBundleSigningTest {
     }
 
     @Test
-    fun `cached bundle with mismatched or missing signer throws PatchBundleSignerChangedException`() = runBlocking {
+    fun `cached unsigned bundle fails as integrity error without signer review`() = runBlocking {
         // First bundle is signed and pins KEY
         val bundle1 = createBundle("b1", 1, KEY)
         val (release1, remote1) = releaseWithAsset("v1.0.0", "patches-1.mpp", bundle1)
@@ -230,8 +230,11 @@ class PatchBundleSigningTest {
         val repo2 = PatchRepository(remote2)
         val res = repo2.downloadPatches(release2)
         assertTrue(res.isFailure, "Cached unsigned bundle must not be trusted when a key is pinned")
-        val ex = assertIs<PatchBundleSignerChangedException>(res.exceptionOrNull())
-        assertNull(ex.signer)
+        assertIs<SecurityException>(res.exceptionOrNull())
+        assertFalse(res.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertTrue(cachedTarget.isFile, "Untrusted cached bytes must not be deleted")
+        assertEquals(PUBLIC_KEY, repo2.readSigningKey(), "Existing trust pin must remain unchanged")
+        assertFalse(File(PatchCache.sourceDir(repoPath), "refused-release").exists())
     }
 
     @Test
@@ -465,6 +468,60 @@ class PatchBundleSigningTest {
         val resExpected = repoExpected.downloadPatches(releaseExpected)
         assertTrue(resExpected.isSuccess)
         assertEquals(PUBLIC_KEY, repoExpected.signingKey)
+    }
+
+
+    @Test
+    fun `valid signed cache is reused without a second online download`() = runBlocking {
+        val bundle = createBundle("signed-cache-reuse", 20, KEY)
+        val (release, remote) = releaseWithAsset("v8.4.0", "signed-cache-reuse.mpp", bundle)
+        val repo = PatchRepository(remote)
+        val original = repo.downloadPatches(release).getOrThrow()
+        remote.files.clear()
+        assertEquals(original, repo.downloadPatches(release).getOrThrow())
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+    }
+
+    @Test
+    fun `locally swapped cached signer never generates a trust prompt`() = runBlocking {
+        val original = createBundle("cache-original", 21, KEY)
+        val swapped = createBundle("cache-other-signer", 22, OTHER_KEY)
+        val (release, remote) = releaseWithAsset("v8.5.0", "cache-signer-swap.mpp", original)
+        val repo = PatchRepository(remote)
+        val cached = repo.downloadPatches(release).getOrThrow()
+        swapped.copyTo(cached, overwrite = true)
+        remote.files.clear()
+        val result = repo.downloadPatches(release)
+        assertTrue(result.isFailure)
+        assertIs<SecurityException>(result.exceptionOrNull())
+        assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(cached.isFile)
+        assertFalse(File(PatchCache.sourceDir(repoPath), "refused-release").exists())
+    }
+
+    @Test
+    fun `malformed release path never triggers remote download`() = runBlocking {
+        var downloads = 0
+        val remote = object : RemotePatchSource by MockRemoteSource(repoPath) {
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset, targetFile: File,
+                onProgress: ((bytesRead: Long, contentLength: Long?) -> Unit)?
+            ): Result<File> {
+                downloads++
+                return Result.success(targetFile)
+            }
+        }
+        val repo = PatchRepository(remote)
+        for (name in listOf("../escape.mpp", "..\\escape.mpp", "C:\\outside.mpp", "bad?.mpp")) {
+            val release = Release(
+                tagName = "v8.6.0",
+                assets = listOf(ReleaseAsset(name = name, downloadUrl = "https://example.com/asset"))
+            )
+            assertIs<SecurityException>(repo.downloadPatches(release).exceptionOrNull())
+        }
+        assertEquals(0, downloads)
+        assertNull(repo.readSigningKey())
     }
 
     companion object {

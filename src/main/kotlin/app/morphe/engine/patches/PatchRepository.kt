@@ -266,6 +266,13 @@ class PatchRepository(
                 Exception("No .mpp patch files found in release ${release.tagName}")
             )
 
+        val targetFile = runCatching { PatchCache.cachedFile(cacheKey, release, asset) }
+            .getOrElse { cause ->
+                return@withContext Result.failure(
+                    SecurityException("Unsafe remote patch release filename or cache location", cause)
+                )
+            }
+
         if (hasUnresolvedLegacyTrust()) {
             // The old shared directory may contain a different provider's
             // key or refusal marker. Never use its cached MPP or claim that
@@ -315,28 +322,16 @@ class PatchRepository(
         }
 
         PatchCache.getCachedFile(cacheKey, release)?.let { cachedFile ->
-            Logger.info("Using cached patches: ${cachedFile.absolutePath} (${cachedFile.length()} bytes)")
-            return@withContext runCatching {
-                requireTrustedSigner(cachedFile, release.publicKey)
+            // Cached bytes can never provide signer-change evidence for a new
+            // owner trust prompt: only fresh online verified downloads may.
+            return@withContext verifyCachedBundleForOffline(cachedFile).mapCatching { verified ->
+                Logger.info("Using verified cached patches: ${verified.absolutePath} (${verified.length()} bytes)")
                 refusedFile.delete()
                 onProgress(1f)
-                cachedFile
-            }.recoverCatching { e ->
-                when (e) {
-                    is PatchBundleSignerChangedException -> {
-                        refusedFile.writeText(listOf(releaseMarker, e.signer.orEmpty()).joinToString("\n"))
-                        throw e
-                    }
-                    is SecurityException -> {
-                        cachedFile.delete()
-                        throw e
-                    }
-                    else -> throw e
-                }
+                verified
             }
         }
 
-        val targetFile = PatchCache.cachedFile(cacheKey, release, asset)
         val result = remoteSource.downloadAsset(asset, targetFile) { bytesRead, contentLength ->
             if (contentLength != null && contentLength > 0L) {
                 onProgress((bytesRead.toFloat() / contentLength).coerceIn(0f, 1f))
@@ -344,6 +339,9 @@ class PatchRepository(
         }
         if (result.isSuccess) onProgress(1f)
         result.mapCatching { file ->
+            if (file.canonicalFile != targetFile.canonicalFile || !file.isFile) {
+                throw SecurityException("Remote patch download returned a different or missing cache target")
+            }
             try {
                 requireTrustedSigner(file, release.publicKey)
                 refusedFile.delete()

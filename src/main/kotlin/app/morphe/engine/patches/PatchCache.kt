@@ -84,27 +84,63 @@ object PatchCache {
     fun sourceDir(repoPath: String): File =
         File(MorpheData.patchesDir, repoPath.replace("/", "-")).also { it.mkdirs() }
 
-    /** Constructs cache filename prefixed with release tag to prevent cross-version collisions. */
-    fun cachedFileName(release: Release, asset: ReleaseAsset): String =
-        if (asset.name.startsWith("${release.tagName}__")) asset.name
-        else "${release.tagName}__${asset.name}"
+    /**
+     * Remote tags and asset names must be portable literal leaf names.
+     * Reject traversal rather than normalizing it into an existing trusted cache entry.
+     */
+    private fun requirePortableCacheComponent(value: String, kind: String) {
+        val reserved = Regex("""(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)""")
+        require(
+            value.isNotEmpty() && value == value.trim() && value.length <= 180 &&
+                value != "." && value != ".." &&
+                value.none {
+                    it == '/' || it == '\\' || it.code < 32 || it.code == 127 ||
+                        it in "<>:\"|?*"
+                } &&
+                !value.endsWith('.') && !reserved.containsMatchIn(value)
+        ) { "Unsafe $kind in patch release metadata" }
+    }
 
-    /** Target cache file for a release asset. */
-    fun cachedFile(repoPath: String, release: Release, asset: ReleaseAsset): File =
-        File(sourceDir(repoPath), cachedFileName(release, asset))
+    private fun containedCacheFile(directory: File, fileName: String): File {
+        val parent = directory.canonicalFile
+        val candidate = File(parent, fileName)
+        require(
+            candidate.canonicalFile.parentFile == parent &&
+                !java.nio.file.Files.isSymbolicLink(candidate.toPath())
+        ) { "Patch cache file must be a non-symlink direct child of its source directory" }
+        return candidate
+    }
 
-    /** Checks whether [file] exists, is non-empty, and matches [expectedSize] (if known). */
+    /** Reject remote path components on every cache read and download destination. */
+    fun cachedFileName(release: Release, asset: ReleaseAsset): String {
+        requirePortableCacheComponent(release.tagName, "release tag")
+        requirePortableCacheComponent(asset.name, "asset name")
+        val name = if (asset.name.startsWith("${release.tagName}__")) asset.name
+            else "${release.tagName}__${asset.name}"
+        require(name.toByteArray(StandardCharsets.UTF_8).size <= 240) {
+            "Patch cache filename exceeds the portable filesystem limit"
+        }
+        return name
+    }
+
+    /** Target cache path, including a symlink / source-directory escape guard. */
+    fun cachedFile(repoPath: String, release: Release, asset: ReleaseAsset): File {
+        val name = cachedFileName(release, asset)
+        return containedCacheFile(sourceDir(repoPath), name)
+    }
+
+    /** Checks whether a cached file is regular, nonempty and of the expected size. */
     fun isValidCachedFile(file: File, expectedSize: Long = 0L): Boolean =
-        file.exists() && file.length() > 0L && (expectedSize <= 0L || file.length() == expectedSize)
+        file.isFile && file.length() > 0L && (expectedSize <= 0L || file.length() == expectedSize)
 
-    /** Returns cached `.mpp` for [release] if valid, or null on cache miss. */
+    /** Return a cache hit only for validated, non-escaping paths. */
     fun getCachedFile(repoPath: String, release: Release): File? {
         val asset = release.findPatchAsset() ?: release.assets.firstOrNull() ?: return null
+        val name = runCatching { cachedFileName(release, asset) }.getOrNull() ?: return null
         val dir = sourceDir(repoPath)
-        val primary = File(dir, cachedFileName(release, asset))
+        val primary = runCatching { containedCacheFile(dir, name) }.getOrNull() ?: return null
         if (isValidCachedFile(primary, asset.size)) return primary
-
-        val direct = File(dir, asset.name)
+        val direct = runCatching { containedCacheFile(dir, asset.name) }.getOrNull() ?: return null
         if (direct != primary && isValidCachedFile(direct, asset.size)) return direct
         return null
     }

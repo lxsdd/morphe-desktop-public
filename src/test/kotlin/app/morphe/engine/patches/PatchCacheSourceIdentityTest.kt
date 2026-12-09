@@ -64,6 +64,33 @@ class PatchCacheSourceIdentityTest {
         }
     }
 
+
+    @Test
+    fun `remote release tags and asset names are portable single components`() {
+        val asset = app.morphe.engine.model.ReleaseAsset(
+            name = "patches-2.8.2.mpp", downloadUrl = "https://example.com/bundle"
+        )
+        val release = app.morphe.engine.model.Release(tagName = "v2.8.2", assets = listOf(asset))
+        assertEquals("v2.8.2__patches-2.8.2.mpp", PatchCache.cachedFileName(release, asset))
+        for (bad in listOf("../escape.mpp", "..\\escape.mpp", "C:\\victim.mpp",
+            "/tmp/escape.mpp", "a/b.mpp", "a\\b.mpp", "CON.mpp", "aux.mpp",
+            "bad?.mpp", "trailing.mpp.", "name.mpp ", "line\nbreak.mpp")) {
+            assertFailsWith<IllegalArgumentException>(bad) {
+                PatchCache.cachedFileName(release, asset.copy(name = bad))
+            }
+        }
+        for (bad in listOf(".", "..", "../escape", "v2\\escape", "C:temp",
+            "AUX", "v2/evil", "v2 ")) {
+            assertFailsWith<IllegalArgumentException>(bad) {
+                PatchCache.cachedFileName(release.copy(tagName = bad), asset)
+            }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            PatchCache.cachedFileName(release.copy(tagName = "v" + "a".repeat(180)),
+                asset.copy(name = "p".repeat(177) + ".mpp"))
+        }
+    }
+
     @Test
     fun `pull request without a numeric identity is rejected instead of merging trust`() {
         assertFailsWith<IllegalArgumentException> {
