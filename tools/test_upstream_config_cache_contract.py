@@ -147,7 +147,18 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
             "src/main/kotlin/app/morphe/gui/data/repository/PatchSourceManager.kt"
         ).read_text(encoding="utf-8")
         self.assertIn("fun keepConfiguredName(", names)
-        self.assertIn("previous.type != updated.type || previous.url != updated.url", manager)
+        # The effective persisted endpoint, not the untrusted edit form,
+        # determines whether a source's signer/release cache is invalidated.
+        self.assertIn("val persisted = _allSources.value.firstOrNull { it.id == updated.id }", manager)
+        self.assertIn("previous.type != persisted.type || previous.url != persisted.url", manager)
+        update_body = manager.split("suspend fun updateSource(updated: PatchSource)", 1)[1]
+        update_body = update_body.split("suspend fun syncSourceNameIfChanged(", 1)[0]
+        self.assertLess(update_body.index("configRepository.updatePatchSource(updated)"),
+                        update_body.index("refreshEnabledSources()"))
+        self.assertLess(update_body.index("refreshEnabledSources()"),
+                        update_body.index("val persisted = _allSources.value.firstOrNull"))
+        self.assertIn("cachedActiveSource = actualActive", update_body)
+        self.assertNotIn("cachedActiveSource = updated", update_body)
         self.assertIn("!PatchSourceNaming.keepConfiguredName(current.name, current.url, current.filePath)", manager)
         body = manager.split("suspend fun syncSourceNameIfChanged(", 1)[1]
         self.assertNotIn("repositories.remove(sourceId)", body)
