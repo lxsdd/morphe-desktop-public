@@ -196,31 +196,11 @@ class PatchRepository(
     /** Get the per-source cache directory for this repository. */
     fun getCacheDir(): File = PatchCache.sourceDir(repoPath)
 
-    /** Delete cached patches (both in-memory release list and on-disk files). */
+    /** Clear only downloaded patch assets; signer pins and refusal markers survive. */
     fun clearCache(): Boolean {
         cachedReleases = null
         cacheTimestamp = 0L
-        return try {
-            val patchesDir = PatchCache.sourceDir(repoPath)
-            var failedCount = 0
-            patchesDir.listFiles()?.forEach { file ->
-                try {
-                    if (!file.deleteRecursively()) throw Exception("Could not delete")
-                } catch (e: Exception) {
-                    failedCount++
-                    Logger.error("Failed to delete ${file.name}: ${e.message}")
-                }
-            }
-            if (failedCount > 0) {
-                Logger.error("Patches cache clear incomplete: $failedCount file(s) locked")
-                false
-            } else {
-                Logger.info("Patches cache cleared for $repoPath")
-                true
-            }
-        } catch (e: Exception) {
-            Logger.error("Failed to clear patches cache", e)
-            false
-        }
+        return PatchCache.clearSource(repoPath)
     }
+
 }

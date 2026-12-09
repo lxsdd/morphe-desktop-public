@@ -291,7 +291,7 @@ f45982d2be825b7475d2710dd1b984b9d074dc76	src/main/kotlin/app/morphe/gui/data/con
 e7725e6726bbf47d3c13c7f46cc7da457b846c01	src/main/kotlin/app/morphe/gui/data/repository/ConfigRepository.kt
 9e2db5cd4d12427512bd394cee27723c4b8fa1a7	src/main/kotlin/app/morphe/gui/data/repository/LanguageRepository.kt
 a656dfc68a045a5f0103602a0677a702cc2a7c3b	src/main/kotlin/app/morphe/gui/data/repository/PatchPreferencesRepository.kt
-8d8f9432a2cae2b991bcc282199eef635539a496	src/main/kotlin/app/morphe/gui/data/repository/PatchRepository.kt
+f556b294d10c3afe605d63eac73066754798f644	src/main/kotlin/app/morphe/gui/data/repository/PatchRepository.kt
 c22172d08464b6d193dd3c3427dfce38d8579059	src/main/kotlin/app/morphe/gui/data/repository/PatchSourceDuplicateGuard.kt
 5140f30f4e3237021d5e55ea5dacd9f85c50497a	src/main/kotlin/app/morphe/gui/data/repository/PatchSourceManager.kt
 e5c2768a86048eed4305a4d8b8226b57055d02b1	src/main/kotlin/app/morphe/gui/data/repository/SeenPatchesRepository.kt
@@ -612,6 +612,7 @@ f914530f148227edb29b939053d288ae827b52e0	src/test/kotlin/app/morphe/engine/works
 b1330649259203301ffb3966b61f3fa3f374c96b	src/test/kotlin/app/morphe/gui/data/model/AppConfigSortingTest.kt
 a136b64bf252fe97faba783b1a3a81804cd5fc14	src/test/kotlin/app/morphe/gui/data/model/OutlineConfigMigrationTest.kt
 8085d6b8f7bac5122e31a582038cf5e86f4f93eb	src/test/kotlin/app/morphe/gui/data/model/PrivateConfig211MigrationTest.kt
+f62f4d83fefbe2e7e83be172b3b9aa091f4a6790	src/test/kotlin/app/morphe/gui/data/repository/GuiPatchCacheSignerRetentionTest.kt
 abac61a180484c8074d61fcd295e58b5064d8aeb	src/test/kotlin/app/morphe/gui/data/repository/PatchSourceDuplicateGuardPortTest.kt
 613cdcca0b7821cd6e9a2552ce9bbcc6223aec8e	src/test/kotlin/app/morphe/gui/data/repository/PatchSourceDuplicateGuardTest.kt
 c0116d322cf905643617e3953097846cb0ce9a4c	src/test/kotlin/app/morphe/gui/data/repository/PatchSourceEndpointIdentityTest.kt
@@ -706,7 +707,7 @@ c0b545b44af39202ebd6fae59bd34621cf77b00c	tools/test_patcher_270_migration_contra
 a5f360ebf0374dad796b13352658a8ca67d44cee	tools/test_public_preview_delivery_contract.py
 cc9d543bef5c5e4c6e7376a2c16cfcaa6edd7602	tools/test_source_release_discovery_contract.py
 13ad74c57229cbf0ea58806306b287f3bb399475	tools/test_upstream_build_form_factor_contract.py
-5f66d02b8425790baa1821c071a286cf5756317e	tools/test_upstream_config_cache_contract.py
+51b6c220c8db7f2b8749f8da98c8b336074ad387	tools/test_upstream_config_cache_contract.py
 5c8cde7db22d406a9d1ae6703ad80661931dd0cc	tools/test_verify_compose_resource_keys.py
 87421d03a6c296c915038cf27dd9139421102de2	tools/verify_compose_resource_keys.py
 b5b5a75dfd4f89c691e35d41e27f31e8714ec485	tools/verify_public_beta_source_manifest.py

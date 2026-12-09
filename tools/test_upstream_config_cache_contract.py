@@ -163,6 +163,22 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         body = manager.split("suspend fun syncSourceNameIfChanged(", 1)[1]
         self.assertNotIn("repositories.remove(sourceId)", body)
 
+    def test_gui_cache_clear_preserves_signer_and_refusal_state(self):
+        gui_cache = Path(
+            "src/main/kotlin/app/morphe/gui/data/repository/PatchRepository.kt"
+        ).read_text(encoding="utf-8")
+        shared_cache = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchCache.kt"
+        ).read_text(encoding="utf-8")
+        # A cache-clear button must never recursively delete signing.key or
+        # refused-release. This is an actual production call-site contract;
+        # real asset-only cleanup is native-tested in PatchCacheTrustPreservationTest.
+        body = gui_cache.split("fun clearCache(): Boolean", 1)[1]
+        self.assertIn("return PatchCache.clearSource(repoPath)", body)
+        self.assertNotIn("deleteRecursively()", body)
+        self.assertIn("CacheManager.clearPatchDownloads", shared_cache)
+        self.assertIn("signer trust preserved", shared_cache)
+
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional
         # and CI-validated 2.7 API migration. Fail closed on partial upgrades.
