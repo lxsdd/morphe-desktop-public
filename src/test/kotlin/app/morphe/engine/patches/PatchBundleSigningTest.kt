@@ -244,6 +244,60 @@ class PatchBundleSigningTest {
     }
 
     @Test
+    fun `GitLab lookalike path does not inherit official GitHub signing key`() {
+        val officialPath = RemotePatchSourceFactory.DEFAULT_REPO_PATH
+        val gitlab = object : RemotePatchSource by MockRemoteSource(officialPath) {
+            override val provider: PatchProvider = PatchProvider.GITLAB
+        }
+        val real = PatchRepository(MockRemoteSource(officialPath))
+        val other = PatchRepository(gitlab)
+        assertEquals(RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY, real.officialSigningKey)
+        assertNull(other.officialSigningKey)
+        assertNotEquals(real.cacheKey, other.cacheKey)
+    }
+
+    @Test
+    fun `GitLab legacy signing pin requires explicit reviewed source trust`() = runBlocking {
+        val signed = createBundle("isolated-gitlab", 3, KEY)
+        val (release, githubRemote) = releaseWithAsset(
+            "v1.0.0", "patches-gitlab.mpp", signed,
+        )
+        var downloads = 0
+        val gitlabRemote = object : RemotePatchSource by githubRemote {
+            override val provider = PatchProvider.GITLAB
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset,
+                targetFile: File,
+                onProgress: ((Long, Long?) -> Unit)?,
+            ): Result<File> {
+                downloads++
+                return githubRemote.downloadAsset(asset, targetFile, onProgress)
+            }
+        }
+        val repo = PatchRepository(gitlabRemote)
+        val legacyKey = File(PatchCache.sourceDir(repoPath), "signing.key")
+            .apply { writeText(OTHER_PUBLIC_KEY) }
+        try {
+            val blocked = repo.downloadPatches(release)
+            assertTrue(blocked.isFailure)
+            assertIs<IllegalStateException>(blocked.exceptionOrNull())
+            assertEquals(0, downloads)
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+
+            // An explicit new trust action selects this exact scoped source;
+            // it does not reassign or delete any old shared-signature records.
+            repo.trustSigningKey(PUBLIC_KEY)
+            val allowed = repo.downloadPatches(release)
+            assertTrue(allowed.isSuccess)
+            assertEquals(1, downloads)
+            assertEquals(PUBLIC_KEY, repo.signingKey)
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+        } finally {
+            PatchCache.sourceDir(repo.cacheKey).deleteRecursively()
+        }
+    }
+
+    @Test
     fun `official patches repo refuses unsigned bundles on first download`() = runBlocking {
         val bundle = createBundle("unsigned", 1)
         val (release, remote) = releaseWithAsset(

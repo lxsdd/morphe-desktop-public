@@ -174,10 +174,31 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         # refused-release. This is an actual production call-site contract;
         # real asset-only cleanup is native-tested in PatchCacheTrustPreservationTest.
         body = gui_cache.split("fun clearCache(): Boolean", 1)[1]
-        self.assertIn("return PatchCache.clearSource(repoPath)", body)
+        self.assertIn("return PatchCache.clearSource(cacheKey)", body)
         self.assertNotIn("deleteRecursively()", body)
         self.assertIn("CacheManager.clearPatchDownloads", shared_cache)
         self.assertIn("signer trust preserved", shared_cache)
+
+    def test_remote_provider_signer_cache_namespaces_are_isolated(self):
+        cache = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchCache.kt"
+        ).read_text(encoding="utf-8")
+        repo = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt"
+        ).read_text(encoding="utf-8")
+        resolver = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchResolver.kt"
+        ).read_text(encoding="utf-8")
+        cli = Path(
+            "src/main/kotlin/app/morphe/desktop/command/PatchFileResolver.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn('PatchProvider.GITLAB -> "@gitlab@$encoded"', cache)
+        self.assertIn('PatchProvider.GITHUB -> repoPath', cache)
+        self.assertIn("unresolvedLegacyTrustAt(", cache)
+        self.assertIn("remoteSource.provider == PatchProvider.GITHUB", repo)
+        self.assertIn("PatchCache.sourceDir(cacheKey)", repo)
+        self.assertIn("repo.hasUnresolvedLegacyTrust()", resolver)
+        self.assertIn("PatchCache.unresolvedLegacyTrust(parsed.repoPath, cacheKey)", cli)
 
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional

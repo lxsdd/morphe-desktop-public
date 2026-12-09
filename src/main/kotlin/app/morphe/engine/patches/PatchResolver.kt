@@ -83,6 +83,13 @@ object PatchResolver {
         onDownloadProgress: ((Float) -> Unit)? = null,
         forceRefresh: Boolean = false,
     ): ResolutionResult = withContext(Dispatchers.IO) {
+        if (repo.hasUnresolvedLegacyTrust()) {
+            return@withContext ResolutionResult(error = Error.SignerChanged(
+                signer = null,
+                message = "Existing legacy signer/refusal state for ${repo.repoPath} cannot " +
+                    "be assigned safely to this source. Explicitly review its signer first.",
+            ))
+        }
         val isPrSource = repo.remoteSource is PullRequestPatchSource
         val release: Release?
         val latestStableTag: String?
@@ -235,7 +242,7 @@ object PatchResolver {
         strictPin: Boolean,
         cause: Throwable? = null,
     ): ResolutionResult {
-        val cachedForTag = PatchCache.findCachedByVersion(repo.repoPath, pinnedTag)
+        val cachedForTag = PatchCache.findCachedByVersion(repo.cacheKey, pinnedTag)
         if (cachedForTag != null) {
             val isPrSource = repo.remoteSource is PullRequestPatchSource
             val resolvedVersion = PatchCache.extractVersionLabel(cachedForTag, isPrSource)
@@ -255,7 +262,7 @@ object PatchResolver {
 
     private fun offlineOrError(repo: PatchRepository, cause: Throwable? = null): ResolutionResult {
         val prSource = repo.remoteSource as? PullRequestPatchSource
-        val cached = PatchCache.findLatestCachedFile(repo.repoPath, prSource?.prNumber)
+        val cached = PatchCache.findLatestCachedFile(repo.cacheKey, prSource?.prNumber)
         return if (cached != null) {
             val isPrSource = prSource != null
             val resolvedVersion = PatchCache.extractVersionLabel(cached, isPrSource)

@@ -14,6 +14,8 @@ import app.morphe.engine.util.compareVersions
 import app.morphe.engine.util.isDevTag
 import app.morphe.engine.util.normalizeVersion
 import java.io.File
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 
 /**
@@ -26,6 +28,57 @@ object PatchCache {
     val DEFAULT_EXCLUDED_MPP_GLOBS = listOf("*-sources.mpp", "*-javadoc.mpp")
 
     private val versionRegex = Regex("""v?(\d+\.\d+\.\d+(?:[-._][A-Za-z0-9.]+)?)""")
+
+    /**
+     * Disk identity includes the actual provider and pull-request number.
+     * Keep GitHub owner/repo paths byte-for-byte compatible with existing
+     * caches; other origins must never inherit those cached MPPs or signer pins.
+     * @ is forbidden in a GitHub owner/repo slug, but is portable on Windows.
+     */
+    fun cacheKey(
+        provider: PatchProvider,
+        repoPath: String,
+        prNumber: String? = null,
+    ): String {
+        // A reversible, filesystem-safe encoding preserves slash boundaries:
+        // owner-a/repo and owner/a-repo MUST NOT map to one cache.
+        val encoded = URLEncoder.encode(repoPath, StandardCharsets.UTF_8)
+        return when (provider) {
+            PatchProvider.GITHUB -> repoPath // Legacy GitHub pins require stability.
+            PatchProvider.GITLAB -> "@gitlab@$encoded"
+            PatchProvider.GITHUB_PR -> {
+                require(!prNumber.isNullOrBlank() && prNumber.all(Char::isDigit)) {
+                    "A GitHub PR cache identity requires a numeric PR number"
+                }
+                "@github-pr@$encoded@$prNumber"
+            }
+        }
+    }
+
+    /** Source-aware identity for actual remote implementations. */
+    fun cacheKey(remoteSource: RemotePatchSource): String =
+        cacheKey(
+            remoteSource.provider,
+            remoteSource.repoPath,
+            (remoteSource as? PullRequestPatchSource)?.prNumber,
+        )
+
+    /**
+     * Legacy GitLab/PR caches shared the flattened GitHub path. Without a
+     * per-provider marker their old signing.key or signer refusal cannot
+     * be attributed safely. Never auto-import or clear those pins.
+     */
+    fun unresolvedLegacyTrust(repoPath: String, scopedCacheKey: String): Boolean =
+        unresolvedLegacyTrustAt(MorpheData.patchesDir, repoPath, scopedCacheKey)
+
+    internal fun unresolvedLegacyTrustAt(root: File, repoPath: String, scopedCacheKey: String): Boolean {
+        if (repoPath == scopedCacheKey) return false
+        val oldDir = File(root, repoPath.replace("/", "-"))
+        val scopedDir = File(root, scopedCacheKey.replace("/", "-"))
+        if (File(scopedDir, "signing.key").isFile) return false
+        return File(oldDir, "signing.key").exists() ||
+            File(oldDir, "refused-release").exists()
+    }
 
     /** Per-source cache directory. */
     fun sourceDir(repoPath: String): File =

@@ -193,7 +193,7 @@ e43c4eb776855151579a288ac3877f1639854957	src/main/kotlin/app/morphe/desktop/comm
 b51939bcf7cd5ed3fb58155fb10521614c6d0af7	src/main/kotlin/app/morphe/desktop/command/model/SerializablePatch.kt
 ec8283e4d7b7f90febdf6c47e60a7276c963e9b7	src/main/kotlin/app/morphe/desktop/command/OptionsCommand.kt
 8b9a1a47ac581f31a1b0f7b3333f09c1ca7fa2f7	src/main/kotlin/app/morphe/desktop/command/PatchCommand.kt
-a33431b6e4c179599053f9629a015002bfa0e172	src/main/kotlin/app/morphe/desktop/command/PatchFileResolver.kt
+1d5290433fa39d9e83b89bb84aa8393f89298773	src/main/kotlin/app/morphe/desktop/command/PatchFileResolver.kt
 c257cf4a0276f6c0931cc26e0753b3fac055f85b	src/main/kotlin/app/morphe/desktop/command/utility/ClearCacheCommand.kt
 2029e2af3d6c0000fb868ae5c99737c13d16a42d	src/main/kotlin/app/morphe/desktop/command/utility/InstallCommand.kt
 764baddd1ce8468097150e3888fd537dfdd3bd01	src/main/kotlin/app/morphe/desktop/command/utility/UninstallCommand.kt
@@ -242,10 +242,10 @@ e0a7dfed3eea1647c5bfb6eca60c7456cae3b7bd	src/main/kotlin/app/morphe/engine/Patch
 52aa5a2f0539459cd104ad8db3967da7ac150f85	src/main/kotlin/app/morphe/engine/patches/GitLabPatchSource.kt
 cf57796f3976dc8b0e1a088a216338994aded878	src/main/kotlin/app/morphe/engine/patches/PatchBundleLoader.kt
 f18d3a776ddc995797b6c1bb14617ee07669c1a8	src/main/kotlin/app/morphe/engine/patches/PatchBundleSignerChangedException.kt
-bd8f75f21685838364a9df13cc8632a58aaecc12	src/main/kotlin/app/morphe/engine/patches/PatchCache.kt
+29aaefae14ed7c8da95c7d73fa78b06e17e39a48	src/main/kotlin/app/morphe/engine/patches/PatchCache.kt
 0c167d65ba120eb787005e39a347a122b70cb7d9	src/main/kotlin/app/morphe/engine/patches/PatchExtensions.kt
-516f98b5fc0cd47ec63427bb6bae8ee086708e40	src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt
-a758fa3de4a15598e593bf697ac6d64d5c040b32	src/main/kotlin/app/morphe/engine/patches/PatchResolver.kt
+6bc9e87700a061b176635574230521689d78cb04	src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt
+a4c7a9feaee790b8568fbc916b923ec7744573ff	src/main/kotlin/app/morphe/engine/patches/PatchResolver.kt
 3ea6ae53248944d6247435f72ba8ea5802557323	src/main/kotlin/app/morphe/engine/patches/PullRequestPatchSource.kt
 182f9406e6bb1840ddd271d8a5641ab527122c13	src/main/kotlin/app/morphe/engine/patches/RemotePatchSource.kt
 9cd451586055279dbbed107c3d447a05f506fb2a	src/main/kotlin/app/morphe/engine/patches/RemotePatchSourceFactory.kt
@@ -291,7 +291,7 @@ f45982d2be825b7475d2710dd1b984b9d074dc76	src/main/kotlin/app/morphe/gui/data/con
 e7725e6726bbf47d3c13c7f46cc7da457b846c01	src/main/kotlin/app/morphe/gui/data/repository/ConfigRepository.kt
 9e2db5cd4d12427512bd394cee27723c4b8fa1a7	src/main/kotlin/app/morphe/gui/data/repository/LanguageRepository.kt
 a656dfc68a045a5f0103602a0677a702cc2a7c3b	src/main/kotlin/app/morphe/gui/data/repository/PatchPreferencesRepository.kt
-f556b294d10c3afe605d63eac73066754798f644	src/main/kotlin/app/morphe/gui/data/repository/PatchRepository.kt
+d349ebcdf998c547e9b55587dbd15f50935c82c8	src/main/kotlin/app/morphe/gui/data/repository/PatchRepository.kt
 c22172d08464b6d193dd3c3427dfce38d8579059	src/main/kotlin/app/morphe/gui/data/repository/PatchSourceDuplicateGuard.kt
 5140f30f4e3237021d5e55ea5dacd9f85c50497a	src/main/kotlin/app/morphe/gui/data/repository/PatchSourceManager.kt
 e5c2768a86048eed4305a4d8b8226b57055d02b1	src/main/kotlin/app/morphe/gui/data/repository/SeenPatchesRepository.kt
@@ -440,7 +440,7 @@ eb6bd944490ecc592ac70f5939ae2ed14ba6a6aa	src/main/kotlin/app/morphe/gui/ui/scree
 9675dde1bb3455fca3eb1f2db82d16d6eff80092	src/main/kotlin/app/morphe/gui/ui/screens/patches/components/selection/SelectionModeChips.kt
 ae3024c2ff4ab09dee7f7e47204c74af73f13b6b	src/main/kotlin/app/morphe/gui/ui/screens/patches/components/selection/StripLibsStatusBanner.kt
 c63b2908f2388ce3263d9beb54e5bcbc8149539e	src/main/kotlin/app/morphe/gui/ui/screens/patches/PatchesScreen.kt
-3fac3ca709a257780266cd7caa2776c5aac66784	src/main/kotlin/app/morphe/gui/ui/screens/patches/PatchesViewModel.kt
+063bdc6b36c24715c0157042a93eb753087e07f3	src/main/kotlin/app/morphe/gui/ui/screens/patches/PatchesViewModel.kt
 78ceca27092bdf8c88679b2c3c77df707b033699	src/main/kotlin/app/morphe/gui/ui/screens/patches/PatchSelectionScreen.kt
 fa4383a1f307086ec93da0894cbbf72a495f343a	src/main/kotlin/app/morphe/gui/ui/screens/patches/PatchSelectionViewModel.kt
 e55cb1302ad7963f38e5c9453f481a86f8efdaba	src/main/kotlin/app/morphe/gui/ui/screens/patches/VersionBrowserModel.kt
@@ -594,7 +594,8 @@ d54df899258851fbd18ecaa267b38b54a1932622	src/test/kotlin/app/morphe/engine/Patch
 f8672a767d0ac40e1e24fd651d6cfe30a49a361d	src/test/kotlin/app/morphe/engine/Patcher270NoAdjacentDeletionTest.kt
 660c2ad3aceb80b3e5a283a20ddfbc73b5dcb0c6	src/test/kotlin/app/morphe/engine/PatcherCompatibilityMigrationTest.kt
 8593cd027655774c19bcade6aea475c71894f4f9	src/test/kotlin/app/morphe/engine/patches/FormFactorCliTest.kt
-f58f390d4fda34d06b51f1126a26ad812e72e300	src/test/kotlin/app/morphe/engine/patches/PatchBundleSigningTest.kt
+01b515f4cee93b1724b99e5d9273a974ef40cec5	src/test/kotlin/app/morphe/engine/patches/PatchBundleSigningTest.kt
+4d9c54790a46d3860df1a4089365310b18a5252f	src/test/kotlin/app/morphe/engine/patches/PatchCacheSourceIdentityTest.kt
 341756d5eef67147ce19e29ecc62fad454dd525b	src/test/kotlin/app/morphe/engine/patches/PatchRepositoryManifestFailureCacheTest.kt
 044f7150476d146b57e20a4468953afc137f5bc3	src/test/kotlin/app/morphe/engine/patches/SourceReleaseDiscoveryTest.kt
 c826603a8606a3c37040963e205a290ce24ff57e	src/test/kotlin/app/morphe/engine/patches/SupportedAppCatalogTest.kt
@@ -707,7 +708,7 @@ c0b545b44af39202ebd6fae59bd34621cf77b00c	tools/test_patcher_270_migration_contra
 a5f360ebf0374dad796b13352658a8ca67d44cee	tools/test_public_preview_delivery_contract.py
 cc9d543bef5c5e4c6e7376a2c16cfcaa6edd7602	tools/test_source_release_discovery_contract.py
 13ad74c57229cbf0ea58806306b287f3bb399475	tools/test_upstream_build_form_factor_contract.py
-51b6c220c8db7f2b8749f8da98c8b336074ad387	tools/test_upstream_config_cache_contract.py
+3ea0dfcddb49a383fef22d74d9bf29864f1a296f	tools/test_upstream_config_cache_contract.py
 5c8cde7db22d406a9d1ae6703ad80661931dd0cc	tools/test_verify_compose_resource_keys.py
 87421d03a6c296c915038cf27dd9139421102de2	tools/verify_compose_resource_keys.py
 b5b5a75dfd4f89c691e35d41e27f31e8714ec485	tools/verify_public_beta_source_manifest.py

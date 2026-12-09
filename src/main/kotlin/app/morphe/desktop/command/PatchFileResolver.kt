@@ -51,7 +51,7 @@ object PatchFileResolver {
                 // List releases and decide which one to use. `releases/tag/<version>` in the URL pins to
                 // that exact tag.
 
-                val pinnedTag = Regex("release/tag/([^/]+)").find(url)?.groupValues?.get(1)
+                val pinnedTag = parsed.pinnedTag
 
                 val release = source.listReleases().getOrThrow()
                 val targetRelease = when {
@@ -81,7 +81,13 @@ object PatchFileResolver {
                 // Shared on-disk cache (via PatchCache): the same directory and tag-prefixed filename
                 // the GUI uses, so a .mpp downloaded by either side is reused by the other.
                 // Layout: morphe-data/patches/<owner>-<repo>/<tag>__<asset>.mpp
-                val repoCacheDir = PatchCache.sourceDir(parsed.repoPath)
+                val cacheKey = PatchCache.cacheKey(source)
+                if (PatchCache.unresolvedLegacyTrust(parsed.repoPath, cacheKey)) {
+                    throw IllegalStateException(
+                        "Legacy signing state for ${parsed.repoPath} requires explicit source trust review"
+                    )
+                }
+                val repoCacheDir = PatchCache.sourceDir(cacheKey)
                 val targetFile = File(repoCacheDir, PatchCache.cachedFileName(targetRelease, asset))
 
                 val resolvedFile = if (targetFile.exists() && targetFile.length() > 0L) {

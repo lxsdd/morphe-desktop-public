@@ -129,10 +129,10 @@ class PatchesViewModel(
                         ReleaseChannel.STABLE
                     }
 
-                    val cachedFile = initialRelease?.let { PatchCache.getCachedFile(patchRepository.repoPath, it) }
+                    val cachedFile = initialRelease?.let { PatchCache.getCachedFile(patchRepository.cacheKey, it) }
 
                     val cachedVersions = releases
-                        .filter { PatchCache.getCachedFile(patchRepository.repoPath, it) != null }
+                        .filter { PatchCache.getCachedFile(patchRepository.cacheKey, it) != null }
                         .map { it.tagName }
                         .toSet()
 
@@ -155,7 +155,7 @@ class PatchesViewModel(
                 },
                 onFailure = { e ->
                     val prNumber = (patchRepository.remoteSource as? PullRequestPatchSource)?.prNumber
-                    val offlineReleases = PatchCache.listOfflineReleases(patchRepository.repoPath, prNumber)
+                    val offlineReleases = PatchCache.listOfflineReleases(patchRepository.cacheKey, prNumber)
                     if (offlineReleases.isNotEmpty()) {
                         val activeSource = patchSourceManager?.getActiveSource()
                         val activeSourceId = activeSource?.id
@@ -191,7 +191,7 @@ class PatchesViewModel(
                             pref, savedVersion, offlineReleases, offlineFallback,
                         )
 
-                        val cachedFile = selected?.let { PatchCache.getCachedFile(patchRepository.repoPath, it) }
+                        val cachedFile = selected?.let { PatchCache.getCachedFile(patchRepository.cacheKey, it) }
 
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
@@ -232,7 +232,7 @@ class PatchesViewModel(
         val previous = _uiState.value
         val changed = previous.selectedRelease?.tagName != release.tagName
         if (changed) downloadEpoch.incrementAndGet()
-        val cachedFile = PatchCache.getCachedFile(patchRepository.repoPath, release)
+        val cachedFile = PatchCache.getCachedFile(patchRepository.cacheKey, release)
 
         _uiState.value = previous.copy(
             selectedRelease = release,
@@ -252,7 +252,7 @@ class PatchesViewModel(
         }
         val changed = previous.selectedRelease?.tagName != newRelease?.tagName
         if (changed) downloadEpoch.incrementAndGet()
-        val cachedFile = newRelease?.let { PatchCache.getCachedFile(patchRepository.repoPath, it) }
+        val cachedFile = newRelease?.let { PatchCache.getCachedFile(patchRepository.cacheKey, it) }
         _uiState.value = previous.copy(
             selectedChannel = channel,
             selectedRelease = newRelease,

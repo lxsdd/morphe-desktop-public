@@ -20,10 +20,15 @@ class PatchRepository(
     val remoteSource: RemotePatchSource,
 ) {
     val repoPath: String get() = remoteSource.repoPath
+    /** Cache/trust namespace, distinct for GitLab and each GitHub PR. */
+    val cacheKey: String get() = PatchCache.cacheKey(remoteSource)
+    private val isOfficialGitHub: Boolean get() =
+        remoteSource.provider == PatchProvider.GITHUB &&
+            repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true)
 
     /** Key official Morphe Patches releases are signed with when [repoPath] is the default source. */
     val officialSigningKey: String?
-        get() = if (repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true)) {
+        get() = if (isOfficialGitHub) {
             RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY
         } else null
 
@@ -174,21 +179,21 @@ class PatchRepository(
             }
             manifest?.let {
                 Logger.info("Latest ${if (prerelease) "dev" else "stable"} via patches-bundle.json: ${it.tagName}")
-                val release = if (repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true)) {
+                val release = if (isOfficialGitHub) {
                     it.copy(publicKey = it.publicKey ?: RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY)
                 } else it
                 return@withContext Result.success(release)
             }
             if (prerelease) fetchDevReleases(forceRefresh = forceRefresh).map { list ->
                 fallbackPublishedBundleRelease(list, prerelease)?.let {
-                    if (repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true)) {
+                    if (isOfficialGitHub) {
                         it.copy(publicKey = it.publicKey ?: RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY)
                     } else it
                 }
             }
             else fetchStableReleases(forceRefresh = forceRefresh).map { list ->
                 fallbackPublishedBundleRelease(list, prerelease)?.let {
-                    if (repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true)) {
+                    if (isOfficialGitHub) {
                         it.copy(publicKey = it.publicKey ?: RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY)
                     } else it
                 }
@@ -197,7 +202,7 @@ class PatchRepository(
 
     /** Reads the pinned signing key directly from disk. */
     fun readSigningKey(): String? =
-        File(PatchCache.sourceDir(repoPath), SIGNING_KEY_FILE)
+        File(PatchCache.sourceDir(cacheKey), SIGNING_KEY_FILE)
             .takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
@@ -205,23 +210,34 @@ class PatchRepository(
      * can download releases signed by the new key. A null [signer] lets the source take unsigned bundles.
      */
     fun trustSigningKey(signer: String?) {
-        val dir = PatchCache.sourceDir(repoPath)
+        val dir = PatchCache.sourceDir(cacheKey)
         val keyFile = File(dir, SIGNING_KEY_FILE)
         if (signer == null) keyFile.delete() else keyFile.writeText(signer)
         File(dir, REFUSED_RELEASE_FILE).delete()
     }
+
+    /** Legacy trust cannot be attributed to this GitLab/PR origin without owner review. */
+    fun hasUnresolvedLegacyTrust(): Boolean =
+        PatchCache.unresolvedLegacyTrust(repoPath, cacheKey)
 
     /** Downloads the patch `.mpp` for [release], returning the cached file if already downloaded. */
     suspend fun downloadPatches(
         release: Release,
         onProgress: (Float) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (hasUnresolvedLegacyTrust()) {
+            return@withContext Result.failure(IllegalStateException(
+                "Legacy signing trust for $repoPath cannot be attributed to " +
+                    "this ${remoteSource.provider} source. Explicitly review and trust its signer; " +
+                    "no cached patch was used or key changed."
+            ))
+        }
         val asset = release.findPatchAsset()
             ?: return@withContext Result.failure(
                 Exception("No .mpp patch files found in release ${release.tagName}")
             )
 
-        val refusedFile = File(PatchCache.sourceDir(repoPath), REFUSED_RELEASE_FILE)
+        val refusedFile = File(PatchCache.sourceDir(cacheKey), REFUSED_RELEASE_FILE)
         val releaseMarker = listOf(release.tagName, release.createdAt ?: release.publishedAt.orEmpty(), (readSigningKey() ?: release.publicKey ?: officialSigningKey).orEmpty()).joinToString("|")
         val refused = refusedFile.takeIf { it.exists() }?.readLines()
         if (refused?.firstOrNull() == releaseMarker) {
@@ -229,7 +245,7 @@ class PatchRepository(
             return@withContext Result.failure(PatchBundleSignerChangedException(refusedSigner))
         }
 
-        PatchCache.getCachedFile(repoPath, release)?.let { cachedFile ->
+        PatchCache.getCachedFile(cacheKey, release)?.let { cachedFile ->
             Logger.info("Using cached patches: ${cachedFile.absolutePath} (${cachedFile.length()} bytes)")
             return@withContext runCatching {
                 requireTrustedSigner(cachedFile, release.publicKey)
@@ -251,7 +267,7 @@ class PatchRepository(
             }
         }
 
-        val targetFile = PatchCache.cachedFile(repoPath, release, asset)
+        val targetFile = PatchCache.cachedFile(cacheKey, release, asset)
         val result = remoteSource.downloadAsset(asset, targetFile) { bytesRead, contentLength ->
             if (contentLength != null && contentLength > 0L) {
                 onProgress((bytesRead.toFloat() / contentLength).coerceIn(0f, 1f))
@@ -288,7 +304,7 @@ class PatchRepository(
             throw PatchBundleSignerChangedException(signer)
         }
         if (signer != null && readSigningKey() == null) {
-            val keyFile = File(PatchCache.sourceDir(repoPath), SIGNING_KEY_FILE)
+            val keyFile = File(PatchCache.sourceDir(cacheKey), SIGNING_KEY_FILE)
             keyFile.writeText(signer)
         }
     }
@@ -301,6 +317,6 @@ class PatchRepository(
         failedManifests.clear()
         cacheTimestamp = 0L
         lastCacheHitLogTimestamp = 0L
-        return PatchCache.clearSource(repoPath)
+        return PatchCache.clearSource(cacheKey)
     }
 }

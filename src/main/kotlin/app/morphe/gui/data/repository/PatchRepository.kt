@@ -32,6 +32,8 @@ class PatchRepository(
     val remoteSource: RemotePatchSource,
 ) {
     val repoPath: String get() = remoteSource.repoPath
+    /** Provider-scoped cache identity shared with the engine and CLI. */
+    val cacheKey: String get() = PatchCache.cacheKey(remoteSource)
 
     companion object {
         private const val CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes
@@ -136,12 +138,17 @@ class PatchRepository(
         release: Release,
         onProgress: (Float) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (PatchCache.unresolvedLegacyTrust(repoPath, cacheKey)) {
+            return@withContext Result.failure(IllegalStateException(
+                "Legacy signing state for $repoPath requires explicit source trust review"
+            ))
+        }
         val asset = release.findPatchAsset()
             ?: return@withContext Result.failure(
                 Exception("No .mpp patch files found in release ${release.tagName}")
             )
 
-        val patchesDir = PatchCache.sourceDir(repoPath)
+        val patchesDir = PatchCache.sourceDir(cacheKey)
         val targetFile = File(patchesDir, cachedFileName(release, asset))
 
         // Cache hit rules:
@@ -178,7 +185,7 @@ class PatchRepository(
 
     /** Get cached patch file for a specific version. */
     fun getCachedPatches(version: String): File? {
-        val patchesDir = PatchCache.sourceDir(repoPath)
+        val patchesDir = PatchCache.sourceDir(cacheKey)
         return patchesDir.listFiles()?.find {
             (it.name.contains(version) || PatchBundleLoader.extractVersion(it) == version) && isPatchFileName(it.name)
         }
@@ -189,18 +196,18 @@ class PatchRepository(
 
     /** List all cached patch versions. */
     fun listCachedPatches(): List<File> {
-        val patchesDir = PatchCache.sourceDir(repoPath)
+        val patchesDir = PatchCache.sourceDir(cacheKey)
         return patchesDir.listFiles()?.filter { isPatchFileName(it.name) } ?: emptyList()
     }
 
     /** Get the per-source cache directory for this repository. */
-    fun getCacheDir(): File = PatchCache.sourceDir(repoPath)
+    fun getCacheDir(): File = PatchCache.sourceDir(cacheKey)
 
     /** Clear only downloaded patch assets; signer pins and refusal markers survive. */
     fun clearCache(): Boolean {
         cachedReleases = null
         cacheTimestamp = 0L
-        return PatchCache.clearSource(repoPath)
+        return PatchCache.clearSource(cacheKey)
     }
 
 }
