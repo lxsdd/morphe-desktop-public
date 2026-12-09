@@ -232,8 +232,8 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         self.assertIn('File.createTempFile(".morphe-signer-review-", ".pending"', repository)
         self.assertIn("remoteSource.downloadAsset(asset, probe)", repository)
         self.assertIn("PatchBundleSignature.verify(probe)", repository)
-        self.assertIn("PatchBundleSignerChangedException(observedSigner)", repository)
-        self.assertIn("if (observedSigner.isNullOrBlank())", repository)
+        self.assertIn("PatchBundleSignerChangedException(observed)", repository)
+        self.assertIn("if (observed.isNullOrBlank())", repository)
         self.assertIn("probe.delete()", repository)
         self.assertIn("Error.LegacyTrustReviewRequired(", resolver)
         self.assertNotIn('signer = null,\n                message = "Existing legacy signer/refusal state', resolver)
@@ -295,13 +295,38 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         ):
             self.assertIn(marker, cache)
         self.assertIn("val targetFile = runCatching { PatchCache.cachedFile(cacheKey, release, asset) }", repo)
-        self.assertIn("file.canonicalFile != targetFile.canonicalFile", repo)
+        self.assertIn("checkedTarget.canonicalFile != targetFile.canonicalFile", repo)
         cache_hit = repo.split("PatchCache.getCachedFile(cacheKey, release)?.let { cachedFile ->", 1)[1]
-        cache_hit = cache_hit.split("val result = remoteSource.downloadAsset(asset, targetFile)", 1)[0]
+        cache_hit = cache_hit.split("// Stream into an isolated, non-MPP staging file;", 1)[0]
         self.assertIn("verifyCachedBundleForOffline(cachedFile)", cache_hit)
         self.assertNotIn("requireTrustedSigner(", cache_hit)
         self.assertNotIn("PatchBundleSignerChangedException(", cache_hit)
         self.assertNotIn("cachedFile.delete()", cache_hit)
+
+
+    def test_refused_signer_is_not_trusted_from_marker_and_bundle_is_published_after_verification(self):
+        repository = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt"
+        ).read_text(encoding="utf-8")
+        for marker in (
+            "private suspend fun inspectFreshSignerForReview(",
+            "return@withContext inspectFreshSignerForReview(asset, onProgress)",
+            'File.createTempFile(".morphe-bundle-", ".pending"',
+            "remoteSource.downloadAsset(asset, pending)",
+            "verifyFreshSigner(pending, release.publicKey)",
+            "java.nio.file.Files.move(",
+            "StandardCopyOption.ATOMIC_MOVE",
+            "StandardCopyOption.REPLACE_EXISTING",
+            "Patch signer trust changed during download",
+            "if (!pending.delete() && pending.exists())",
+        ):
+            self.assertIn(marker, repository)
+        self.assertNotIn("remoteSource.downloadAsset(asset, targetFile)", repository)
+        refused_block = repository.split("if (refused?.firstOrNull() == releaseMarker) {", 1)[1]
+        refused_block = refused_block.split("PatchCache.getCachedFile(cacheKey, release)", 1)[0]
+        self.assertIn("inspectFreshSignerForReview(asset, onProgress)", refused_block)
+        self.assertNotIn("PatchBundleSignerChangedException(refusedSigner)", refused_block)
+        self.assertNotIn("refused.getOrNull(1)", refused_block)
 
 
 if __name__ == "__main__":

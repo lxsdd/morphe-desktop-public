@@ -133,7 +133,7 @@ class PatchBundleSigningTest {
     }
 
     @Test
-    fun `refused release is cached without re-downloading`() = runBlocking {
+    fun `refused signer is freshly reverified before another owner prompt`() = runBlocking {
         val bundle1 = createBundle("b1", 1, KEY)
         val (release1, remote1) = releaseWithAsset("v1.0.0", "patches-1.mpp", bundle1)
         val repo = PatchRepository(remote1)
@@ -161,12 +161,17 @@ class PatchBundleSigningTest {
         assertTrue(firstResult.isFailure)
         assertEquals(1, downloadCount)
 
-        // Second attempt fails immediately from cache without calling downloadAsset
+        // A persisted refused marker alone must not supply a trusted signer.
+        // Forging its second line cannot change the actual fresh bundle signer.
+        val refused = File(PatchCache.sourceDir(repoPath), "refused-release")
+        val marker = refused.readLines().first()
+        refused.writeText("$marker\n$PUBLIC_KEY")
         val secondResult = repo2.downloadPatches(release2)
         assertTrue(secondResult.isFailure)
         val ex = assertIs<PatchBundleSignerChangedException>(secondResult.exceptionOrNull())
         assertEquals(OTHER_PUBLIC_KEY, ex.signer)
-        assertEquals(1, downloadCount, "Should not re-download a release already refused for its signer")
+        assertEquals(2, downloadCount, "A new trusted signer prompt requires new online evidence")
+        assertEquals(PUBLIC_KEY, repo2.readSigningKey(), "Local signer pin remains unchanged")
     }
 
     @Test
@@ -522,6 +527,81 @@ class PatchBundleSigningTest {
         }
         assertEquals(0, downloads)
         assertNull(repo.readSigningKey())
+    }
+
+
+    @Test
+    fun `normal online download stages and publishes only fully verified bundles`() = runBlocking {
+        val verified = createBundle("staged-valid", 24, KEY)
+        val (release, remote) = releaseWithAsset("v8.7.0", "staged-valid.mpp", verified)
+        val target = PatchCache.cachedFile(repoPath, release, release.assets.first())
+        val repo = PatchRepository(remote)
+        val output = repo.downloadPatches(release).getOrThrow()
+        assertEquals(target.canonicalFile, output.canonicalFile)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertEquals(PUBLIC_KEY, PatchBundleSignature.verify(target))
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
+    }
+
+    @Test
+    fun `a partial failed download never publishes a cache bundle`() = runBlocking {
+        val asset = ReleaseAsset(name = "partial.mpp", downloadUrl = "https://example.com/partial")
+        val release = Release(tagName = "v8.8.0", assets = listOf(asset))
+        val remote = object : RemotePatchSource by MockRemoteSource(repoPath) {
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset, targetFile: File,
+                onProgress: ((bytesRead: Long, contentLength: Long?) -> Unit)?
+            ): Result<File> {
+                targetFile.writeText("partial bytes; not an MPP")
+                return Result.failure(IllegalStateException("interrupted stream"))
+            }
+        }
+        val repo = PatchRepository(remote)
+        assertTrue(repo.downloadPatches(release).isFailure)
+        assertFalse(PatchCache.cachedFile(repoPath, release, asset).exists())
+        assertNull(repo.readSigningKey())
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
+    }
+
+    @Test
+    fun `untrusted signer is never published or enrolled by the staging path`() = runBlocking {
+        val enrolled = createBundle("first-staged", 25, KEY)
+        val unexpected = createBundle("unexpected-staged", 26, OTHER_KEY)
+        val (firstRelease, firstRemote) = releaseWithAsset("v8.9.0", "first-staged.mpp", enrolled)
+        val repo = PatchRepository(firstRemote)
+        repo.downloadPatches(firstRelease).getOrThrow()
+        val (secondRelease, secondRemote) = releaseWithAsset("v8.9.1", "unexpected-staged.mpp", unexpected)
+        val result = PatchRepository(secondRemote).downloadPatches(secondRelease)
+        assertIs<PatchBundleSignerChangedException>(result.exceptionOrNull())
+        assertFalse(PatchCache.cachedFile(repoPath, secondRelease, secondRelease.assets.first()).exists())
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
+    }
+
+    @Test
+    fun `offline refused release cannot claim a signer from local marker`() = runBlocking {
+        val original = createBundle("marker-original", 27, KEY)
+        val unexpected = createBundle("marker-other", 28, OTHER_KEY)
+        val (first, remoteFirst) = releaseWithAsset("v8.10.0", "marker-first.mpp", original)
+        PatchRepository(remoteFirst).downloadPatches(first).getOrThrow()
+        val (second, remoteSecond) = releaseWithAsset("v8.10.1", "marker-second.mpp", unexpected)
+        val repo = PatchRepository(remoteSecond)
+        assertIs<PatchBundleSignerChangedException>(repo.downloadPatches(second).exceptionOrNull())
+        val refusal = File(PatchCache.sourceDir(repoPath), "refused-release")
+        val marker = refusal.readLines().first()
+        refusal.writeText("$marker\n$OTHER_PUBLIC_KEY")
+        remoteSecond.files.clear()
+        val result = repo.downloadPatches(second)
+        assertTrue(result.isFailure)
+        assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(refusal.exists())
     }
 
     companion object {

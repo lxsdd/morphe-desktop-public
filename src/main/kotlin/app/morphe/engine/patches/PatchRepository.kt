@@ -256,6 +256,51 @@ class PatchRepository(
             verifyCachedBundleForOffline(it).isSuccess
         }
 
+    /**
+     * A refused-release marker (or historical provider alias) is local,
+     * mutable metadata, never cryptographic signer evidence. A review
+     * request must inspect a freshly fetched bundle in an isolated file.
+     * The probe is neither cached as an MPP nor permitted to enroll trust.
+     */
+    private suspend fun inspectFreshSignerForReview(
+        asset: app.morphe.engine.model.ReleaseAsset,
+        onProgress: (Float) -> Unit,
+    ): Result<File> {
+        val probe = try {
+            File.createTempFile(".morphe-signer-review-", ".pending", PatchCache.sourceDir(cacheKey))
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        return try {
+            val downloaded = remoteSource.downloadAsset(asset, probe) { read, total ->
+                if (total != null && total > 0) {
+                    onProgress((read.toFloat() / total).coerceIn(0f, 1f))
+                }
+            }.getOrThrow()
+            if (!probe.isFile || java.nio.file.Files.isSymbolicLink(probe.toPath()) ||
+                downloaded.canonicalFile != probe.canonicalFile
+            ) {
+                throw SecurityException("Source did not download to the isolated signer-review file")
+            }
+            val observed = PatchBundleSignature.verify(probe)
+            if (observed.isNullOrBlank()) {
+                Result.failure(SecurityException(
+                    "A fresh unsigned bundle cannot authorize a rejected or ambiguous signer"
+                ))
+            } else {
+                Result.failure(PatchBundleSignerChangedException(observed))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            if (!probe.delete() && probe.exists()) {
+                Logger.warn("Signer-review temporary download could not be removed from isolated cache")
+            }
+        }
+    }
+
     /** Downloads the patch `.mpp` for [release], returning the cached file if already downloaded. */
     suspend fun downloadPatches(
         release: Release,
@@ -274,51 +319,18 @@ class PatchRepository(
             }
 
         if (hasUnresolvedLegacyTrust()) {
-            // The old shared directory may contain a different provider's
-            // key or refusal marker. Never use its cached MPP or claim that
-            // its signature is missing. Inspect a fresh online download in a
-            // unique, non-MPP temporary file, and offer owner review ONLY
-            // of the cryptographically verified *actual* signer.
-            val probe = try {
-                File.createTempFile(".morphe-signer-review-", ".pending", PatchCache.sourceDir(cacheKey))
-            } catch (e: Exception) {
-                return@withContext Result.failure(e)
-            }
-            return@withContext try {
-                val downloaded = remoteSource.downloadAsset(asset, probe) { read, total ->
-                    if (total != null && total > 0) {
-                        onProgress((read.toFloat() / total).coerceIn(0f, 1f))
-                    }
-                }.getOrThrow()
-                if (downloaded.canonicalFile != probe.canonicalFile) {
-                    throw SecurityException("Source did not download to the isolated signer-review file")
-                }
-                val observedSigner = PatchBundleSignature.verify(probe)
-                if (observedSigner.isNullOrBlank()) {
-                    Result.failure(SecurityException(
-                        "The source has ambiguous legacy trust and the fresh patch bundle " +
-                            "is unsigned. An unsigned bundle cannot clear that prior trust."
-                    ))
-                } else {
-                    Result.failure(PatchBundleSignerChangedException(observedSigner))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
-            } finally {
-                if (!probe.delete() && probe.exists()) {
-                    Logger.warn("Signer-review temporary download could not be removed from isolated cache")
-                }
-            }
+            // An old signer/refusal from a different provider cannot be
+            // inherited or presented as a trusted new signer.
+            return@withContext inspectFreshSignerForReview(asset, onProgress)
         }
 
         val refusedFile = File(PatchCache.sourceDir(cacheKey), REFUSED_RELEASE_FILE)
         val releaseMarker = listOf(release.tagName, release.createdAt ?: release.publishedAt.orEmpty(), (readSigningKey() ?: release.publicKey ?: officialSigningKey).orEmpty()).joinToString("|")
         val refused = refusedFile.takeIf { it.exists() }?.readLines()
         if (refused?.firstOrNull() == releaseMarker) {
-            val refusedSigner = refused.getOrNull(1)?.takeIf { it.isNotEmpty() }
-            return@withContext Result.failure(PatchBundleSignerChangedException(refusedSigner))
+            // Even the saved signer line may be modified locally. Never
+            // elevate it to an owner-trust prompt without a real fresh MPP.
+            return@withContext inspectFreshSignerForReview(asset, onProgress)
         }
 
         PatchCache.getCachedFile(cacheKey, release)?.let { cachedFile ->
@@ -332,48 +344,79 @@ class PatchRepository(
             }
         }
 
-        val result = remoteSource.downloadAsset(asset, targetFile) { bytesRead, contentLength ->
-            if (contentLength != null && contentLength > 0L) {
-                onProgress((bytesRead.toFloat() / contentLength).coerceIn(0f, 1f))
-            }
+        // Stream into an isolated, non-MPP staging file; never overwrite a
+        // live cache entry until the complete bundle signature is verified.
+        val pending = try {
+            File.createTempFile(".morphe-bundle-", ".pending", PatchCache.sourceDir(cacheKey))
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
         }
-        if (result.isSuccess) onProgress(1f)
-        result.mapCatching { file ->
-            if (file.canonicalFile != targetFile.canonicalFile || !file.isFile) {
-                throw SecurityException("Remote patch download returned a different or missing cache target")
+        return@withContext try {
+            val downloaded = remoteSource.downloadAsset(asset, pending) { bytesRead, length ->
+                if (length != null && length > 0L) {
+                    onProgress((bytesRead.toFloat() / length).coerceIn(0f, 1f))
+                }
+            }.getOrThrow()
+            if (!pending.isFile || java.nio.file.Files.isSymbolicLink(pending.toPath()) ||
+                downloaded.canonicalFile != pending.canonicalFile
+            ) {
+                throw SecurityException("Remote download returned an unexpected staging path")
+            }
+
+            val pinnedBefore = readSigningKey()
+            val signer = verifyFreshSigner(pending, release.publicKey)
+            // A trust change during network I/O must not inherit stale approval.
+            if (readSigningKey() != pinnedBefore) {
+                throw SecurityException("Patch signer trust changed during download")
+            }
+            val checkedTarget = PatchCache.cachedFile(cacheKey, release, asset)
+            if (checkedTarget.canonicalFile != targetFile.canonicalFile) {
+                throw SecurityException("Patch cache destination changed during download")
             }
             try {
-                requireTrustedSigner(file, release.publicKey)
-                refusedFile.delete()
-                file
-            } catch (e: PatchBundleSignerChangedException) {
-                file.delete()
-                refusedFile.writeText(listOf(releaseMarker, e.signer.orEmpty()).joinToString("\n"))
-                throw e
-            } catch (e: SecurityException) {
-                file.delete()
-                throw e
+                java.nio.file.Files.move(
+                    pending.toPath(), targetFile.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    pending.toPath(), targetFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+            if (signer != null && pinnedBefore == null) {
+                File(PatchCache.sourceDir(cacheKey), SIGNING_KEY_FILE).writeText(signer)
+            }
+            refusedFile.delete()
+            onProgress(1f)
+            Result.success(targetFile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PatchBundleSignerChangedException) {
+            // Only a freshly signature-verified bundle reaches this path.
+            refusedFile.writeText(listOf(releaseMarker, e.signer.orEmpty()).joinToString("\n"))
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            if (!pending.delete() && pending.exists()) {
+                Logger.warn("Unpublished patch staging file could not be removed")
             }
         }
     }
 
     /**
-     * Checks that [bundle] is signed by the key this source trusts. If no key has been pinned yet,
-     * it falls back to [publishedKey] or [officialSigningKey]. The first signed bundle pins its key,
-     * and subsequent bundles must match it. If a mismatch occurs, [PatchBundleSignerChangedException]
-     * is thrown carrying the new signer key.
+     * Verify a fresh download without committing signer trust. A verified
+     * signer can be enrolled only after its staged bundle is published.
      */
-    private fun requireTrustedSigner(bundle: File, publishedKey: String? = null) {
+    private fun verifyFreshSigner(bundle: File, publishedKey: String? = null): String? {
         val expected = readSigningKey() ?: publishedKey ?: officialSigningKey
         val signer = PatchBundleSignature.verify(bundle)
-
         if (expected != null && signer != expected) {
             throw PatchBundleSignerChangedException(signer)
         }
-        if (signer != null && readSigningKey() == null) {
-            val keyFile = File(PatchCache.sourceDir(cacheKey), SIGNING_KEY_FILE)
-            keyFile.writeText(signer)
-        }
+        return signer
     }
 
     /** Deletes cached releases and on-disk patch files. */
