@@ -359,6 +359,67 @@ class PatchBundleSigningTest {
     }
 
     @Test
+    fun `signed previously enrolled bundle remains usable with verified offline fallback`() = runBlocking {
+        val signed = createBundle("verified-offline", 4, KEY)
+        val (release, remote) = releaseWithAsset("v8.1.0", "verified-offline.mpp", signed)
+        val repo = PatchRepository(remote)
+        val online = repo.downloadPatches(release).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertEquals(online, repo.verifyCachedBundleForOffline(online).getOrThrow())
+        assertEquals(online, repo.getVerifiedCachedFile(release))
+        val resolved = PatchResolver.resolveRemote(repo, usePreRelease = false)
+        assertTrue(resolved.isOffline)
+        assertEquals(online, resolved.patchFile)
+    }
+
+    @Test
+    fun `offline tampered signed bundle fails closed without altering signer pin`() = runBlocking {
+        val original = createBundle("original-offline", 5, KEY)
+        val tampered = createBundle("different-signer-offline", 6, OTHER_KEY)
+        val (release, remote) = releaseWithAsset("v8.2.0", "offline-tampered.mpp", original)
+        val repo = PatchRepository(remote)
+        val cached = repo.downloadPatches(release).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        tampered.copyTo(cached, overwrite = true)
+        val verification = repo.verifyCachedBundleForOffline(cached)
+        assertTrue(verification.isFailure)
+        assertIs<SecurityException>(verification.exceptionOrNull())
+        assertFalse(verification.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertNull(repo.getVerifiedCachedFile(release))
+        val resolved = PatchResolver.resolveRemote(repo, usePreRelease = false)
+        assertNull(resolved.patchFile)
+        assertIs<PatchResolver.Error.OfflineCacheUnverified>(resolved.error)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(cached.exists(), "A failed verification must not delete user cache data")
+    }
+
+    @Test
+    fun `unsigned online bundle does not gain unchecked offline trust`() = runBlocking {
+        val unsigned = createBundle("unsigned-offline", 7)
+        val (release, remote) = releaseWithAsset("v8.3.0", "unsigned-offline.mpp", unsigned)
+        val repo = PatchRepository(remote)
+        val cached = repo.downloadPatches(release).getOrThrow()
+        assertNull(repo.readSigningKey())
+        assertTrue(repo.verifyCachedBundleForOffline(cached).isFailure)
+        assertNull(repo.getVerifiedCachedFile(release))
+        val result = PatchResolver.resolveRemote(repo, usePreRelease = false)
+        assertNull(result.patchFile)
+        assertIs<PatchResolver.Error.OfflineCacheUnverified>(result.error)
+        assertTrue(cached.exists())
+    }
+
+    @Test
+    fun `offline verifier cannot be tricked into reading a sibling source bundle`() = runBlocking {
+        val signed = createBundle("outside-root", 8, KEY)
+        val (release, remote) = releaseWithAsset("v8.4.0", "outside-root.mpp", signed)
+        val repo = PatchRepository(remote)
+        repo.downloadPatches(release).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(repo.verifyCachedBundleForOffline(signed).isFailure)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+    }
+
+    @Test
     fun `official patches repo refuses unsigned bundles on first download`() = runBlocking {
         val bundle = createBundle("unsigned", 1)
         val (release, remote) = releaseWithAsset(

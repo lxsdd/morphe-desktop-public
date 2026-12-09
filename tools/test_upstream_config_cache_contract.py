@@ -239,6 +239,38 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         self.assertNotIn('signer = null,\n                message = "Existing legacy signer/refusal state', resolver)
         self.assertIn("is PatchResolver.Error.LegacyTrustReviewRequired,", loader)
 
+    def test_offline_fallback_and_cache_ui_require_prior_signer_verification(self):
+        repository = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchRepository.kt"
+        ).read_text(encoding="utf-8")
+        resolver = Path(
+            "src/main/kotlin/app/morphe/engine/patches/PatchResolver.kt"
+        ).read_text(encoding="utf-8")
+        loader = Path(
+            "src/main/kotlin/app/morphe/gui/util/EnabledSourcesLoader.kt"
+        ).read_text(encoding="utf-8")
+        versions = Path(
+            "src/main/kotlin/app/morphe/gui/ui/screens/patches/PatchesViewModel.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("fun verifyCachedBundleForOffline(file: File): Result<File>", repository)
+        self.assertIn("val expected = readSigningKey() ?: officialSigningKey", repository)
+        self.assertIn("val actual = PatchBundleSignature.verify(file)", repository)
+        self.assertIn("file.canonicalFile.parentFile != cacheDirectory", repository)
+        self.assertIn("fun getVerifiedCachedFile(release: Release): File?", repository)
+        self.assertIn("repo.verifyCachedBundleForOffline(cachedForTag)", resolver)
+        self.assertIn("repo.verifyCachedBundleForOffline(cached)", resolver)
+        self.assertIn("Error.OfflineCacheUnverified(", resolver)
+        self.assertIn("is PatchResolver.Error.OfflineCacheUnverified,", loader)
+        self.assertNotIn("PatchCache.getCachedFile(", versions)
+        self.assertIn("patchRepository.getVerifiedCachedFile(it) != null", versions)
+        self.assertIn("private fun refreshSelectedCachedFile(release: Release)", versions)
+        self.assertIn("withContext(Dispatchers.IO)", versions)
+        self.assertIn("downloadEpoch.get() != downloadGeneration", versions)
+        self.assertIn("cachedReleaseVersions = emptySet()", versions)
+        self.assertGreaterEqual(
+            versions.count("if (releaseLoadEpoch.get() != loadEpoch) return@launch"), 4
+        )
+
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional
         # and CI-validated 2.7 API migration. Fail closed on partial upgrades.

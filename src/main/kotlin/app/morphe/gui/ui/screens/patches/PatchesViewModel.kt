@@ -68,6 +68,7 @@ class PatchesViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isLoading = true, error = null, isDownloading = false, downloadProgress = 0f,
+                downloadedPatchFile = null, cachedReleaseVersions = emptySet(),
             )
 
             // For local sources, use the file directly.
@@ -129,12 +130,17 @@ class PatchesViewModel(
                         ReleaseChannel.STABLE
                     }
 
-                    val cachedFile = initialRelease?.let { PatchCache.getCachedFile(patchRepository.cacheKey, it) }
+                    // Signature verification is I/O and must never block the UI thread.
+                    // An unverified cached bundle must not appear ready for use.
+                    val cachedFile = withContext(Dispatchers.IO) {
+                        initialRelease?.let(patchRepository::getVerifiedCachedFile)
+                    }
 
-                    val cachedVersions = releases
-                        .filter { PatchCache.getCachedFile(patchRepository.cacheKey, it) != null }
-                        .map { it.tagName }
-                        .toSet()
+                    val cachedVersions = withContext(Dispatchers.IO) {
+                        releases.filter { patchRepository.getVerifiedCachedFile(it) != null }
+                            .map { it.tagName }.toSet()
+                    }
+                    if (releaseLoadEpoch.get() != loadEpoch) return@launch
 
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
@@ -155,7 +161,11 @@ class PatchesViewModel(
                 },
                 onFailure = { e ->
                     val prNumber = (patchRepository.remoteSource as? PullRequestPatchSource)?.prNumber
-                    val offlineReleases = PatchCache.listOfflineReleases(patchRepository.cacheKey, prNumber)
+                    val offlineReleases = withContext(Dispatchers.IO) {
+                        PatchCache.listOfflineReleases(patchRepository.cacheKey, prNumber)
+                            .filter { patchRepository.getVerifiedCachedFile(it) != null }
+                    }
+                    if (releaseLoadEpoch.get() != loadEpoch) return@launch
                     if (offlineReleases.isNotEmpty()) {
                         val activeSource = patchSourceManager?.getActiveSource()
                         val activeSourceId = activeSource?.id
@@ -191,7 +201,10 @@ class PatchesViewModel(
                             pref, savedVersion, offlineReleases, offlineFallback,
                         )
 
-                        val cachedFile = selected?.let { PatchCache.getCachedFile(patchRepository.cacheKey, it) }
+                        val cachedFile = withContext(Dispatchers.IO) {
+                            selected?.let(patchRepository::getVerifiedCachedFile)
+                        }
+                        if (releaseLoadEpoch.get() != loadEpoch) return@launch
 
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
@@ -232,16 +245,15 @@ class PatchesViewModel(
         val previous = _uiState.value
         val changed = previous.selectedRelease?.tagName != release.tagName
         if (changed) downloadEpoch.incrementAndGet()
-        val cachedFile = PatchCache.getCachedFile(patchRepository.cacheKey, release)
-
         _uiState.value = previous.copy(
             selectedRelease = release,
             selectedChannel = releaseChannel(release),
-            downloadedPatchFile = cachedFile,
+            downloadedPatchFile = null,
             isDownloading = if (changed) false else previous.isDownloading,
             downloadProgress = if (changed) 0f else previous.downloadProgress,
         )
-        Logger.info("Selected release: ${release.tagName}, cached: ${cachedFile != null}")
+        refreshSelectedCachedFile(release)
+        Logger.info("Selected release: ${release.tagName}; verifying cached signature asynchronously")
     }
 
     fun setChannel(channel: ReleaseChannel) {
@@ -252,14 +264,45 @@ class PatchesViewModel(
         }
         val changed = previous.selectedRelease?.tagName != newRelease?.tagName
         if (changed) downloadEpoch.incrementAndGet()
-        val cachedFile = newRelease?.let { PatchCache.getCachedFile(patchRepository.cacheKey, it) }
         _uiState.value = previous.copy(
             selectedChannel = channel,
             selectedRelease = newRelease,
-            downloadedPatchFile = cachedFile,
+            downloadedPatchFile = null,
             isDownloading = if (changed) false else previous.isDownloading,
             downloadProgress = if (changed) 0f else previous.downloadProgress,
         )
+        newRelease?.let(::refreshSelectedCachedFile)
+    }
+
+    /**
+     * Never verify large cached MPPs on the Compose/UI thread. Both the
+     * source generation and download generation must still match when the
+     * verification result returns; a later selection or download wins.
+     */
+    private fun refreshSelectedCachedFile(release: Release) {
+        val loadGeneration = releaseLoadEpoch.get()
+        val downloadGeneration = downloadEpoch.get()
+        val sourceId = _uiState.value.sourceId
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                patchRepository.getVerifiedCachedFile(release)
+            }
+            val current = _uiState.value
+            if (releaseLoadEpoch.get() != loadGeneration ||
+                downloadEpoch.get() != downloadGeneration ||
+                current.sourceId != sourceId ||
+                current.selectedRelease?.tagName != release.tagName ||
+                current.isDownloading
+            ) return@launch
+            _uiState.value = current.copy(
+                downloadedPatchFile = file,
+                cachedReleaseVersions = if (file != null) {
+                    current.cachedReleaseVersions + release.tagName
+                } else {
+                    current.cachedReleaseVersions - release.tagName
+                },
+            )
+        }
     }
 
     fun downloadPatches() {

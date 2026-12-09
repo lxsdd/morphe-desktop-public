@@ -33,6 +33,7 @@ object PatchResolver {
         data class ReleaseFetchFailed(override val message: String = "Failed to fetch releases") : Error(message)
         data class DownloadFailed(override val message: String) : Error(message)
         data class LegacyTrustReviewRequired(override val message: String) : Error(message)
+        data class OfflineCacheUnverified(override val message: String) : Error(message)
         data class SignerChanged(
             val signer: String?,
             override val message: String = "The patch bundle is not signed by the key its source trusts"
@@ -248,6 +249,13 @@ object PatchResolver {
         }
         val cachedForTag = PatchCache.findCachedByVersion(repo.cacheKey, pinnedTag)
         if (cachedForTag != null) {
+            val verification = repo.verifyCachedBundleForOffline(cachedForTag)
+            if (verification.isFailure) {
+                return ResolutionResult(error = Error.OfflineCacheUnverified(
+                    verification.exceptionOrNull()?.message
+                        ?: "Offline patch bundle failed signer validation"
+                ))
+            }
             val isPrSource = repo.remoteSource is PullRequestPatchSource
             val resolvedVersion = PatchCache.extractVersionLabel(cachedForTag, isPrSource)
             return ResolutionResult(
@@ -274,6 +282,13 @@ object PatchResolver {
         val prSource = repo.remoteSource as? PullRequestPatchSource
         val cached = PatchCache.findLatestCachedFile(repo.cacheKey, prSource?.prNumber)
         return if (cached != null) {
+            val verification = repo.verifyCachedBundleForOffline(cached)
+            if (verification.isFailure) {
+                return ResolutionResult(error = Error.OfflineCacheUnverified(
+                    verification.exceptionOrNull()?.message
+                        ?: "Offline patch bundle failed signer validation"
+                ))
+            }
             val isPrSource = prSource != null
             val resolvedVersion = PatchCache.extractVersionLabel(cached, isPrSource)
             ResolutionResult(

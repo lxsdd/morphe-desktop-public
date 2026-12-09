@@ -293,6 +293,7 @@ object EnabledSourcesLoader {
             PatchResolver.Error.PinnedTagMissing -> Res.string.source_error_pinned_no_version to emptyList()
             is PatchResolver.Error.PinnedTagNotFound,
             is PatchResolver.Error.LegacyTrustReviewRequired,
+            is PatchResolver.Error.OfflineCacheUnverified,
             is PatchResolver.Error.DownloadFailed -> null to emptyList()
         }
 

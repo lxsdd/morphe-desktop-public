@@ -221,6 +221,41 @@ class PatchRepository(
     fun hasUnresolvedLegacyTrust(): Boolean =
         PatchCache.unresolvedLegacyTrust(repoPath, cacheKey)
 
+    /**
+     * Offline use is strictly read-only and requires a previously pinned local
+     * source signer (or the builtin GitHub signing key). Online download paths
+     * may enroll a newly seen signer, but an offline file never may: cached
+     * bytes and filenames alone are not evidence of their remote provenance.
+     */
+    fun verifyCachedBundleForOffline(file: File): Result<File> = runCatching {
+        if (hasUnresolvedLegacyTrust()) {
+            throw SecurityException("Ambiguous legacy signer trust cannot authorize offline patches")
+        }
+        val cacheDirectory = PatchCache.sourceDir(cacheKey).canonicalFile
+        if (!file.isFile || file.canonicalFile.parentFile != cacheDirectory) {
+            throw SecurityException("Offline bundle is not a regular file in this source's cache")
+        }
+        val expected = readSigningKey() ?: officialSigningKey
+            ?: throw SecurityException(
+                "Offline cache for $repoPath has no pinned signing key; reconnect and review a fresh bundle"
+            )
+        val actual = PatchBundleSignature.verify(file)
+        if (actual != expected) {
+            // A cached attack or corruption must never offer a signer-change
+            // approval prompt. Such prompts require fresh online evidence.
+            throw SecurityException(
+                "Offline cache signature mismatch for $repoPath; reconnect and download the bundle again"
+            )
+        }
+        file
+    }
+
+    /** UI cache badges and offline lists must never treat an unverified file as ready. */
+    fun getVerifiedCachedFile(release: Release): File? =
+        PatchCache.getCachedFile(cacheKey, release)?.takeIf {
+            verifyCachedBundleForOffline(it).isSuccess
+        }
+
     /** Downloads the patch `.mpp` for [release], returning the cached file if already downloaded. */
     suspend fun downloadPatches(
         release: Release,
