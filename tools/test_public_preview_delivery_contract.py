@@ -110,7 +110,14 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertIn("inUseTag = sourceInUseTag(", vm)
         self.assertIn("configRepository.setSourceVersionPref(activeSourceId, pref)", vm)
         self.assertIn("patchSourceManager.updateSource(", vm)
-        self.assertIn("PatchCache.getCachedFile", vm)
+        # Cached patch presence alone is not evidence that the source's
+        # previously pinned signing key still verifies those bytes.
+        # The versions browser must retain cache selection but only through
+        # the source-scoped, cryptographically verified lookup.
+        self.assertIn("patchRepository.getVerifiedCachedFile", vm)
+        self.assertNotIn("PatchCache.getCachedFile(", vm)
+        self.assertIn("refreshSelectedCachedFile(release)", vm)
+        self.assertIn("withContext(Dispatchers.IO)", vm)
         self.assertIn("CustomVersionRail(", ui)
         self.assertIn("CustomVersionDetail(", ui)
         self.assertEqual(1, ui.count("BottomActionBar("))
