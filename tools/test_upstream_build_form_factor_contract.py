@@ -59,7 +59,7 @@ class BuildFormFactorContractTest(unittest.TestCase):
     def test_qualified_patcher_270_and_no_paid_ci(self):
         deps = Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
         workflow = Path(".github/workflows/build_pull_request.yml").read_text(encoding="utf-8")
-        self.assertIn('morphe-patcher = "2.8.2"', deps)
+        self.assertIn('morphe-patcher = "2.9.0"', deps)
         self.assertIn("test_upstream_build_form_factor_contract.py", workflow)
         self.assertNotIn("actions/upload-artifact", workflow)
         # The public release gate independently requires the candidate to be
