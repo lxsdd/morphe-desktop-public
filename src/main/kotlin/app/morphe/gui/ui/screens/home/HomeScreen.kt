@@ -23,6 +23,7 @@ import app.morphe.engine.model.VersionResolution
 import app.morphe.engine.model.VersionStatus
 import app.morphe.engine.patches.SupportedAppCatalog
 import app.morphe.engine.patches.additionalPublishedReleases
+import app.morphe.engine.patches.isComparablePublishedReleaseTag
 import app.morphe.engine.patches.resolveVersionStatus
 import app.morphe.engine.util.AdbException
 import app.morphe.gui.LocalModeState
@@ -153,8 +154,10 @@ fun HomeScreenContent(
         val source = patchSourceManager.allSources.value.firstOrNull {
             it.id == sourceId && mayAuditPublishedSource(it)
         }
-        if (source != null &&
-            sourceOnlineAudits[sourceId]?.second != SourceOnlineAudit.Checking
+        val previousAudit = sourceOnlineAudits[sourceId]
+        if (source != null && (previousAudit == null ||
+            !sameSourceAuditIdentity(previousAudit.first, source) ||
+            previousAudit.second != SourceOnlineAudit.Checking)
         ) {
             sourceOnlineAudits[sourceId] = source to SourceOnlineAudit.Checking
             coroutineScope.launch {
@@ -182,7 +185,7 @@ fun HomeScreenContent(
                         ?.resolvedVersion
                     SourceOnlineAudit.Checked(
                         alternatives = additionalPublishedReleases(loadedVersion, published),
-                        comparableToLoadedVersion = !loadedVersion.isNullOrBlank(),
+                        comparableToLoadedVersion = isComparablePublishedReleaseTag(loadedVersion),
                     )
                 }
                 sourceOnlineAudits[sourceId] = source to status

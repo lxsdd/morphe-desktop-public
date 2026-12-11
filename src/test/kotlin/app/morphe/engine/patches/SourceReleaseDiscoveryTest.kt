@@ -59,6 +59,11 @@ class SourceReleaseDiscoveryTest {
     }
 
     @Test fun `not checked or unparsable version is never a false update`() {
+        assertFalse(isComparablePublishedReleaseTag(null))
+        assertFalse(isComparablePublishedReleaseTag(""))
+        assertFalse(isComparablePublishedReleaseTag("custom-unknown"))
+        assertTrue(isComparablePublishedReleaseTag("v2.6.0-dev.10"))
+        assertTrue(isComparablePublishedReleaseTag("v2.9.0"))
         assertFalse(additionalPublishedReleases(null, listOf(release("v2.0.0"))).hasCandidates)
         assertFalse(additionalPublishedReleases("custom-unknown", listOf(release("v2.0.0"))).hasCandidates)
         assertFalse(additionalPublishedReleases("v3.0.0", listOf(release("v2.9.0"))).hasCandidates)

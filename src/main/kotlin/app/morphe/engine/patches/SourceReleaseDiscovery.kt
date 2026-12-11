@@ -20,6 +20,10 @@ private val comparableTag = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+/** Only comparable semantic release tags support a truthful "no newer release" finding. */
+fun isComparablePublishedReleaseTag(tag: String?): Boolean =
+    !tag.isNullOrBlank() && comparableTag.matches(tag)
+
 /** A published bundle must expose the same downloadable first .mpp asset used by the installer. */
 fun Release.isUsablePublishedBundleRelease(): Boolean =
     !draft && (assets.firstOrNull { it.isPatchFile() }?.downloadUrl?.isNotBlank() == true)
@@ -34,7 +38,7 @@ fun additionalPublishedReleases(
     selectedTag: String?,
     releases: List<Release>,
 ): SourceReleaseCandidates {
-    if (selectedTag.isNullOrBlank() || !comparableTag.matches(selectedTag)) {
+    if (!isComparablePublishedReleaseTag(selectedTag)) {
         return SourceReleaseCandidates()
     }
     val candidates = releases.asSequence().filter {
