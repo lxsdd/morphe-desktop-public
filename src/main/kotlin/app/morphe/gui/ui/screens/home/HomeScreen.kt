@@ -22,6 +22,7 @@ import app.morphe.engine.model.PatchedAppRecord
 import app.morphe.engine.model.VersionResolution
 import app.morphe.engine.model.VersionStatus
 import app.morphe.engine.patches.SupportedAppCatalog
+import app.morphe.engine.patches.additionalPublishedReleases
 import app.morphe.engine.patches.resolveVersionStatus
 import app.morphe.engine.util.AdbException
 import app.morphe.gui.LocalModeState
@@ -39,6 +40,9 @@ import app.morphe.gui.ui.components.ChangelogDialog
 import app.morphe.gui.ui.components.DeviceInstallConfirmationDialog
 import app.morphe.gui.ui.components.MorpheErrorBar
 import app.morphe.gui.ui.components.SourceManagementSheet
+import app.morphe.gui.ui.components.SourceOnlineAudit
+import app.morphe.gui.ui.components.mayAuditPublishedSource
+import app.morphe.gui.ui.components.sameSourceAuditIdentity
 import app.morphe.gui.ui.components.SourcesPage
 import app.morphe.gui.ui.screens.home.components.ForgetConfirmDialog
 import app.morphe.gui.ui.screens.home.components.FullScreenDropZone
@@ -81,6 +85,7 @@ import java.awt.Desktop
 import java.io.File
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -132,6 +137,58 @@ fun HomeScreenContent(
     val coroutineScope = rememberCoroutineScope()
     val patchSourceManager: PatchSourceManager = koinInject()
     val allSources by patchSourceManager.allSources.collectAsState()
+
+    // The per-source action performs only a fresh published-release listing. It never
+    // downloads a bundle or changes signer trust, patch selection, APKs or devices.
+    // Keep an identity snapshot alongside each result so stale async responses from
+    // a renamed/replaced source never appear as another source's release evidence.
+    val sourceOnlineAudits = remember {
+        mutableStateMapOf<String, Pair<PatchSource, SourceOnlineAudit>>()
+    }
+    val visibleSourceAudits = sourceOnlineAudits.mapNotNull { (id, item) ->
+        val live = allSources.firstOrNull { it.id == id }
+        if (sameSourceAuditIdentity(item.first, live)) id to item.second else null
+    }.toMap()
+    val onAuditSource: (String) -> Unit = { sourceId ->
+        val source = patchSourceManager.allSources.value.firstOrNull {
+            it.id == sourceId && mayAuditPublishedSource(it)
+        }
+        if (source != null &&
+            sourceOnlineAudits[sourceId]?.second != SourceOnlineAudit.Checking
+        ) {
+            sourceOnlineAudits[sourceId] = source to SourceOnlineAudit.Checking
+            coroutineScope.launch {
+                val repo = patchSourceManager.getRepositoryForSource(source)
+                val response = try {
+                    withContext(Dispatchers.IO) { repo?.auditPublishedReleases() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val live = patchSourceManager.allSources.value.firstOrNull { it.id == sourceId }
+                if (sourceOnlineAudits[sourceId]?.first != source) return@launch
+                if (!sameSourceAuditIdentity(source, live)) {
+                    sourceOnlineAudits.remove(sourceId)
+                    return@launch
+                }
+                val published = response?.getOrNull()
+                val status = if (published == null) {
+                    SourceOnlineAudit.Failed
+                } else {
+                    val loadedVersion = viewModel.getResolvedSourcesSnapshot()
+                        ?.usableResolvedSources
+                        ?.firstOrNull { it.source.id == sourceId }
+                        ?.resolvedVersion
+                    SourceOnlineAudit.Checked(
+                        alternatives = additionalPublishedReleases(loadedVersion, published),
+                        comparableToLoadedVersion = !loadedVersion.isNullOrBlank(),
+                    )
+                }
+                sourceOnlineAudits[sourceId] = source to status
+            }
+        }
+    }
 
     val pagerState = rememberPagerState(initialPage = uiState.selectedPage.ordinal) { HomePage.entries.size }
     val openPage: (HomePage) -> Unit = { page ->
@@ -515,6 +572,8 @@ fun HomeScreenContent(
             sourceChannels = snapshot.sourceChannelMap(),
             sourceUpdates = snapshot.sourceUpdateMap(),
             sourceAdditionalReleases = snapshot.sourceAdditionalReleaseMap(),
+            onAuditSource = onAuditSource,
+            sourceAudits = visibleSourceAudits,
             sourceErrors = snapshot.sourceErrorMap(),
             sourceSigningKeyFingerprints = snapshot.sourceSigningKeyFingerprintMap(),
             sourceSigningKeys = snapshot.sourceSigningKeyMap(),
@@ -744,7 +803,9 @@ fun HomeScreenContent(
                                         sourceVersions = snapshot.sourceVersionMap(),
                                         sourceChannels = snapshot.sourceChannelMap(),
                                         sourceUpdates = snapshot.sourceUpdateMap(),
-            sourceAdditionalReleases = snapshot.sourceAdditionalReleaseMap(),
+                                        sourceAdditionalReleases = snapshot.sourceAdditionalReleaseMap(),
+                                        onAuditSource = onAuditSource,
+                                        sourceAudits = visibleSourceAudits,
                                         sourceErrors = snapshot.sourceErrorMap(),
                                         sourceSigningKeyFingerprints = snapshot.sourceSigningKeyFingerprintMap(),
                                         sourceSigningKeys = snapshot.sourceSigningKeyMap(),

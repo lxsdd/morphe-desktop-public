@@ -81,6 +81,9 @@ fun SourceManagementSheet(
     onDismiss: () -> Unit,
     /** Reloads all sources to pick up newly built or updated local patches. */
     onRefresh: () -> Unit = {},
+    /** Read-only online catalog audit for exactly one existing remote source. */
+    onAuditSource: ((String) -> Unit)? = null,
+    sourceAudits: Map<String, SourceOnlineAudit> = emptyMap(),
     /** Callback invoked when the user persists a new source order. */
     onReorder: (orderedIds: List<String>) -> Unit = {},
     enabled: Boolean = true,
@@ -137,6 +140,8 @@ fun SourceManagementSheet(
                 onRemove = onRemove,
                 onOpenPatches = onOpenPatches,
                 onReorder = onReorder,
+                onAuditSource = onAuditSource,
+                sourceAudits = sourceAudits,
                 enabled = enabled,
                 sourceVersions = sourceVersions,
                 sourceChannels = sourceChannels,
@@ -171,6 +176,8 @@ fun SourceManagementContent(
     onRemove: (id: String) -> Unit,
     onOpenPatches: ((sourceId: String) -> Unit)? = null,
     onReorder: (orderedIds: List<String>) -> Unit = {},
+    onAuditSource: ((String) -> Unit)? = null,
+    sourceAudits: Map<String, SourceOnlineAudit> = emptyMap(),
     enabled: Boolean = true,
     sourceVersions: Map<String, String?> = emptyMap(),
     sourceChannels: Map<String, Channel?> = emptyMap(),
@@ -348,6 +355,7 @@ fun SourceManagementContent(
                         channel = sourceChannels[source.id],
                         updateVersion = sourceUpdates[source.id],
                         additionalReleases = sourceAdditionalReleases[source.id],
+                        auditStatus = sourceAudits[source.id],
                         isLoading = isLoading,
                         error = sourceErrors[source.id].takeIf { source.enabled },
                         signingKeyFingerprint = sourceSigningKeyFingerprints[source.id],
@@ -359,6 +367,8 @@ fun SourceManagementContent(
                         onEdit = { editingSource = source },
                         onRemove = { if (source.deletable && enabled) pendingRemoveId = source.id },
                         onOpenPatches = onOpenPatches?.let { handler -> { handler(source.id) } },
+                        onAudit = onAuditSource?.takeIf { mayAuditPublishedSource(source) }
+                            ?.let { handler -> { handler(source.id) } },
                         canReorder = canReorder,
                         position = index + 1,
                         canMoveUp = index > 0,
@@ -483,6 +493,7 @@ private fun SourceRow(
     isLoading: Boolean,
     updateVersion: String? = null,
     additionalReleases: SourceReleaseCandidates? = null,
+    auditStatus: SourceOnlineAudit? = null,
     error: String? = null,
     signingKeyFingerprint: String? = null,
     signingKey: String? = null,
@@ -493,6 +504,7 @@ private fun SourceRow(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     onOpenPatches: (() -> Unit)?,
+    onAudit: (() -> Unit)?,
     canReorder: Boolean,
     position: Int,
     canMoveUp: Boolean,
@@ -632,13 +644,19 @@ private fun SourceRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                // These are source-release catalog hits, never installed app updates.
-                if (isEnabled && additionalReleases?.hasCandidates == true) {
+                // An explicit online audit takes precedence over old source snapshots.
+                // Neither outcome represents an available update for an installed app.
+                val publishedAlternatives = when (auditStatus) {
+                    is SourceOnlineAudit.Checked -> auditStatus.alternatives
+                    null -> additionalReleases
+                    else -> null
+                }
+                if (isEnabled && publishedAlternatives?.hasCandidates == true) {
                     Spacer(Modifier.height(5.dp))
-                    val stableOffer = additionalReleases.stableTag?.let {
+                    val stableOffer = publishedAlternatives.stableTag?.let {
                         stringResource(Res.string.source_additional_stable_release, it)
                     }
-                    val experimentalOffer = additionalReleases.experimentalTag?.let {
+                    val experimentalOffer = publishedAlternatives.experimentalTag?.let {
                         stringResource(Res.string.source_additional_experimental_release, it)
                     }
                     Text(
@@ -653,6 +671,30 @@ private fun SourceRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         softWrap = true,
                     )
+                }
+                when (auditStatus) {
+                    SourceOnlineAudit.Checking -> Text(
+                        text = stringResource(Res.string.source_audit_checking),
+                        style = MorpheTheme.typography.labelSmall,
+                        color = colors.primary,
+                        softWrap = true,
+                    )
+                    is SourceOnlineAudit.Checked -> if (!auditStatus.alternatives.hasCandidates) Text(
+                        text = stringResource(
+                            if (auditStatus.comparableToLoadedVersion) Res.string.source_audit_no_newer
+                            else Res.string.source_audit_no_baseline
+                        ),
+                        style = MorpheTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = true,
+                    )
+                    SourceOnlineAudit.Failed -> Text(
+                        text = stringResource(Res.string.source_audit_failed),
+                        style = MorpheTheme.typography.labelSmall,
+                        color = colors.danger,
+                        softWrap = true,
+                    )
+                    null -> Unit
                 }
                 if (signingKeyFingerprint != null) {
                     Spacer(Modifier.height(2.dp))
@@ -790,6 +832,18 @@ private fun SourceRow(
                     accentColor = colors.primary,
                 )
                 Spacer(Modifier.width(2.dp))
+            }
+            // Recheck only this source's published release catalog; no patch download,
+            // signer enrollment, cache selection or APK action is triggered.
+            if (onAudit != null && enabled && isEnabled) {
+                MorpheIconButton(
+                    icon = MorpheIcons.Refresh,
+                    contentDescription = stringResource(Res.string.source_audit_action, source.name),
+                    onClick = onAudit,
+                    enabled = !isLoading && auditStatus != SourceOnlineAudit.Checking,
+                    size = MorpheIconButtonSize.COMPACT,
+                    variant = MorpheIconButtonVariant.GHOST,
+                )
             }
             // Edit action is available for all sources; delete is hidden for the default source.
             if (enabled) {

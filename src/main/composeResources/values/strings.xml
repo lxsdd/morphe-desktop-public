@@ -557,6 +557,11 @@
     <string name="add_source">Add source</string>
     <string name="source_sheet_title">Patch sources</string>
     <string name="source_sheet_reload_description">Reload patches</string>
+    <string name="source_audit_action">Check published releases for %1$s</string>
+    <string name="source_audit_checking">Checking published releases for this source…</string>
+    <string name="source_audit_no_newer">No newer published source release found.</string>
+    <string name="source_audit_no_baseline">Source releases checked. Load a trusted patch bundle to compare versions.</string>
+    <string name="source_audit_failed">Online source check failed. No update confirmed.</string>
     <string name="source_sheet_multi_mode_hint">Enable/Disable any combination. Patches from all enabled sources are unioned</string>
     <string name="source_sheet_done_button">Done</string>
     <string name="source_sheet_type_preinstalled">Pre-installed</string>

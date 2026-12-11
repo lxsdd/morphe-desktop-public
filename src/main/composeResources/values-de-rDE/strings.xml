@@ -537,6 +537,11 @@
     <string name="add_source">Quelle hinzufügen</string>
     <string name="source_sheet_title">Patch-Quellen</string>
     <string name="source_sheet_reload_description">Patches neu laden</string>
+    <string name="source_audit_action">Veröffentlichungen für %1$s prüfen</string>
+    <string name="source_audit_checking">Veröffentlichungen dieser Quelle werden geprüft…</string>
+    <string name="source_audit_no_newer">Keine neuere veröffentlichte Quellversion gefunden.</string>
+    <string name="source_audit_no_baseline">Quellversionen geprüft. Zum Vergleich zuerst ein vertrauenswürdiges Patchpaket laden.</string>
+    <string name="source_audit_failed">Online-Quellenprüfung fehlgeschlagen. Kein Update bestätigt.</string>
     <string name="source_sheet_multi_mode_hint">Beliebige Kombination aktivieren/deaktivieren. Patches aus allen aktivierten Quellen werden zusammengeführt</string>
     <string name="source_sheet_done_button">Fertig</string>
     <string name="source_sheet_type_preinstalled">Vorinstalliert</string>
