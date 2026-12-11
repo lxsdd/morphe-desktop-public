@@ -249,7 +249,7 @@ f18d3a776ddc995797b6c1bb14617ee07669c1a8	src/main/kotlin/app/morphe/engine/patch
 3ea6ae53248944d6247435f72ba8ea5802557323	src/main/kotlin/app/morphe/engine/patches/PullRequestPatchSource.kt
 182f9406e6bb1840ddd271d8a5641ab527122c13	src/main/kotlin/app/morphe/engine/patches/RemotePatchSource.kt
 9cd451586055279dbbed107c3d447a05f506fb2a	src/main/kotlin/app/morphe/engine/patches/RemotePatchSourceFactory.kt
-d56f53d214fb2e84ff4e9a3042258d92f077d18a	src/main/kotlin/app/morphe/engine/patches/SourceReleaseDiscovery.kt
+5460e62d5606db3d55bf7d86d1ac2527feef2e60	src/main/kotlin/app/morphe/engine/patches/SourceReleaseDiscovery.kt
 f434e6e95a4dca771ce91be273a5e1fe7e6ef5aa	src/main/kotlin/app/morphe/engine/patches/SupportedAppCatalog.kt
 d9c28764a9936a58304f72bb6e0d5e3315684a14	src/main/kotlin/app/morphe/engine/PatchEvent.kt
 f42d017d4e994bddd716237c37ab54a1f95a81d5	src/main/kotlin/app/morphe/engine/PatchExtensions.kt

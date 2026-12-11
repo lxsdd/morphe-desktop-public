@@ -38,12 +38,13 @@ fun additionalPublishedReleases(
     selectedTag: String?,
     releases: List<Release>,
 ): SourceReleaseCandidates {
-    if (!isComparablePublishedReleaseTag(selectedTag)) {
-        return SourceReleaseCandidates()
-    }
+    // Keep the non-null, validated comparison token in local scope; a
+    // helper predicate on a nullable argument does not smart-cast it.
+    val comparisonTag = selectedTag?.takeIf(::isComparablePublishedReleaseTag)
+        ?: return SourceReleaseCandidates()
     val candidates = releases.asSequence().filter {
         it.isUsablePublishedBundleRelease() && comparableTag.matches(it.tagName) &&
-            compareVersions(it.tagName, selectedTag) > 0
+            compareVersions(it.tagName, comparisonTag) > 0
     }.toList()
     fun highest(dev: Boolean): String? =
         candidates.filter { it.isDevRelease() == dev }
