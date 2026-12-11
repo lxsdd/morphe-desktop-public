@@ -178,7 +178,7 @@ jobs:
           @(
             'Unofficial full-feature Morphe Desktop Custom 2.2 beta; public CI source mirror.',
             "SOURCE_GIT_SHA=$env:EXACT_SHA", "JAR_SHA256=$jarHash",
-            'OFFICIAL_DESKTOP_BASE=v2.2.0', 'CURRENT_PATCHER_VERSION=2.8.2',
+            'OFFICIAL_DESKTOP_BASE=v2.2.0', 'CURRENT_PATCHER_VERSION=2.9.0',
             'Both repositories must contain byte-identical application sources; CI is public.',
             "Internal version: $env:RELEASE_VERSION (full Custom beta).",
             'No private credentials, user APKs or signing keys are distributed.'
@@ -201,7 +201,7 @@ jobs:
           @(
             '# Morphe Desktop Custom 2.2 - complete application beta',
             'Full Custom application, mirrored between private canonical and public CI repositories; unofficial Morphe fork.',
-            'Full Custom 2.2 beta with selected upstream Desktop 2.5 features and Patcher 2.7, device/import/signature/ownership controls, retained-original safeguards, scoped updates and community discovery.',
+            'Full Custom 2.2 beta with selected upstream Desktop 2.7 features and Patcher 2.9, device/import/signature/ownership controls, retained-original safeguards, scoped updates and community discovery.',
             'Experimental patch source releases do not automatically constitute app updates.',
             'Full application source parity and exact current version must be qualified before distribution.',
             "Source SHA: $env:EXACT_SHA", "JAR SHA256: $jarHash", "ZIP SHA256: $zipHash",

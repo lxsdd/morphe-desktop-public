@@ -31,8 +31,8 @@ class PatcherCompatibilityMigrationTest {
 
     @Test
     fun `previously rejected older major is allowed into the real loader`() {
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("1.8.0", "2.8.2"))
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("v1.15.1", "2.8.2"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("1.8.0", "2.9.0"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("v1.15.1", "2.9.0"))
         val source = bundle("1.8.0")
         assertEquals("1.8.0", PatcherCompatibility.requiredPatcherVersion(source))
         assertNull(PatcherCompatibility.incompatibilityMessage(source))
@@ -42,18 +42,18 @@ class PatcherCompatibilityMigrationTest {
 
     @Test
     fun `same major earlier and equal requirements stay allowed`() {
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.0.0", "2.8.2"))
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.8.2", "2.8.2"))
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.6.0", "2.8.2"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.0.0", "2.9.0"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.0", "2.9.0"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.6.0", "2.9.0"))
         assertNull(PatcherCompatibility.incompatibilityMessage(bundle("2.0.0")))
     }
 
     @Test
     fun `newer major and newer minor require an engine update`() {
-        assertTrue(PatcherCompatibility.isIncompatiblePatcherVersion("3.0.0", "2.8.2"))
-        assertTrue(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.0", "2.8.2"))
-        val file = bundle("2.9.0")
-        assertTrue(PatcherCompatibility.incompatibilityMessage(file)?.contains("2.9.0") == true)
+        assertTrue(PatcherCompatibility.isIncompatiblePatcherVersion("3.0.0", "2.9.0"))
+        assertTrue(PatcherCompatibility.isIncompatiblePatcherVersion("2.10.0", "2.9.0"))
+        val file = bundle("2.10.0")
+        assertTrue(PatcherCompatibility.incompatibilityMessage(file)?.contains("2.10.0") == true)
         // The production direct PatchEngine/CLI path must refuse before loading.
         assertFailsWith<PatchBundleIncompatibleException> {
             PatchBundleLoader.loadEach(listOf(file))
@@ -61,12 +61,12 @@ class PatcherCompatibilityMigrationTest {
     }
 
     @Test
-    fun `exact current 2_8_2 bundle requirement is not misreported as newer`() {
-        val source = bundle("2.8.2")
-        assertEquals("2.8.2", PatcherCompatibility.requiredPatcherVersion(source))
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.8.2", "2.8.2"))
+    fun `exact current 2_9_0 bundle requirement is not misreported as newer`() {
+        val source = bundle("2.9.0")
+        assertEquals("2.9.0", PatcherCompatibility.requiredPatcherVersion(source))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.0", "2.9.0"))
         assertNull(PatcherCompatibility.incompatibilityMessage(source))
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.4.0", "2.8.2"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.4.0", "2.9.0"))
         // This synthetic manifest fixture does not attest signer trust or patch loadability.
     }
 
@@ -100,12 +100,12 @@ class PatcherCompatibilityMigrationTest {
         )
         assertEquals("org.slf4j.LoggerFactory", exception.failedClass)
         assertTrue(exception.cause is LinkageError)
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.7.0", "2.8.2"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.7.0", "2.9.0"))
     }
 
     @Test
     fun `missing or malformed requirement does not invent a major mismatch`() {
-        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("unknown", "2.8.2"))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("unknown", "2.9.0"))
         assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("1.8.0", "unknown"))
         assertNull(PatcherCompatibility.incompatibilityMessage(bundle(null)))
         assertNull(PatcherCompatibility.incompatibilityMessage(bundle("unknown")))
@@ -113,12 +113,12 @@ class PatcherCompatibilityMigrationTest {
 
     @Test
     fun `diagnostics still identify legacy actual linkage failures`() {
-        assertEquals(PatcherRequirementDirection.LEGACY_MAJOR, patcherRequirementDirection("1.8.0", "2.8.2"))
-        assertEquals(PatcherRequirementDirection.LEGACY_MAJOR, patcherRequirementDirection("v1.5.0", "2.8.2"))
-        assertEquals(PatcherRequirementDirection.NEWER_REQUIRED, patcherRequirementDirection("3.0.0", "2.8.2"))
-        assertEquals(PatcherRequirementDirection.NEWER_REQUIRED, patcherRequirementDirection("2.9.0", "2.8.2"))
-        assertEquals(PatcherRequirementDirection.UNKNOWN, patcherRequirementDirection("2.0.0", "2.8.2"))
-        assertEquals(PatcherRequirementDirection.UNKNOWN, patcherRequirementDirection(null, "2.8.2"))
-        assertEquals(PatcherRequirementDirection.UNKNOWN, patcherRequirementDirection("unknown", "2.8.2"))
+        assertEquals(PatcherRequirementDirection.LEGACY_MAJOR, patcherRequirementDirection("1.8.0", "2.9.0"))
+        assertEquals(PatcherRequirementDirection.LEGACY_MAJOR, patcherRequirementDirection("v1.5.0", "2.9.0"))
+        assertEquals(PatcherRequirementDirection.NEWER_REQUIRED, patcherRequirementDirection("3.0.0", "2.9.0"))
+        assertEquals(PatcherRequirementDirection.NEWER_REQUIRED, patcherRequirementDirection("2.10.0", "2.9.0"))
+        assertEquals(PatcherRequirementDirection.UNKNOWN, patcherRequirementDirection("2.0.0", "2.9.0"))
+        assertEquals(PatcherRequirementDirection.UNKNOWN, patcherRequirementDirection(null, "2.9.0"))
+        assertEquals(PatcherRequirementDirection.UNKNOWN, patcherRequirementDirection("unknown", "2.9.0"))
     }
 }

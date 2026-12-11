@@ -91,11 +91,11 @@ jobs:
           echo "e9add83341dca919f32dc565a52aadbec3abd55cea47745bdc0f7e84a49a0412  $official23" | sha256sum -c -
           echo "MORPHE_OFFICIAL_LATEST_PATCHES_TEST_FILE=$official23" >> "$GITHUB_ENV"
           # SHA-256 pinned official experimental bundle probes new Patcher 2.5.0 APIs.
-          # This fixture is read-only; it is NOT accepted as a user app-update.
-          experimental="$RUNNER_TEMP/official-patches-2.4.0-dev.7.mpp"
+          # Fixture digest from official v2.6.0-dev.10 release asset; read-only, NOT a user app-update.
+          experimental="$RUNNER_TEMP/official-patches-2.6.0-dev.10.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.6.0-dev.7/patches-2.6.0-dev.7.mpp' -o "$experimental"
-          echo "544ca2f3d216e315fa08048917f5d4d971e53c46a4d8a55ecb3d7b531b53c686  $experimental" | sha256sum -c -
+            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.6.0-dev.10/patches-2.6.0-dev.10.mpp' -o "$experimental"
+          echo "36f397dcc3df2803ecfc3004e50cf5dce3d52fae96bc85db3dbcac92febf1bc9  $experimental" | sha256sum -c -
           echo "MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE=$experimental" >> "$GITHUB_ENV"
           piko="$RUNNER_TEMP/piko-patches-3.11.1.mpp"
           curl -fL --retry 2 --connect-timeout 20 \

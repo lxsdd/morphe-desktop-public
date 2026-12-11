@@ -206,7 +206,8 @@ tasks {
         from(rootProject.file("NOTICE"), rootProject.file("LICENSE"))
         minimize {
             // Core patcher & bytecode manipulation
-            exclude(dependency("app.morphe:morphe-patcher"))
+            // Also retain local-composite and republished Patcher groups during minimize.
+            exclude(dependency(".*:morphe-patcher:.*"))
             exclude(dependency("com.github.MorpheApp:ARSCLib"))
             exclude(dependency("org.bouncycastle:.*"))
 

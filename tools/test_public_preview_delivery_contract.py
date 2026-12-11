@@ -64,12 +64,12 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         catalog = pathlib.Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
         workflow = pathlib.Path(".github/workflows/build_pull_request.yml").read_text(encoding="utf-8")
         test = pathlib.Path("src/test/kotlin/app/morphe/engine/OfficialStablePatchBundleSmokeTest.kt").read_text(encoding="utf-8")
-        self.assertIn('morphe-patcher = "2.8.2"', catalog)
+        self.assertIn('morphe-patcher = "2.9.0"', catalog)
         self.assertIn("v2.6.0-dev.7/patches-2.6.0-dev.7.mpp", workflow)
         self.assertIn("544ca2f3d216e315fa08048917f5d4d971e53c46a4d8a55ecb3d7b531b53c686", workflow)
         self.assertIn("MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE", workflow)
         self.assertIn("experimentalOfficialBundleLoadsWithPatcher282AndKeepsSigner", test)
-        self.assertIn('assertEquals("2.8.2", PatcherCompatibility.currentPatcherVersion)', test)
+        self.assertIn('assertEquals("2.9.0", PatcherCompatibility.currentPatcherVersion)', test)
 
     def test_upstream23_source_progress_is_really_wired_without_weaker_custom_guards(self):
         loader = pathlib.Path("src/main/kotlin/app/morphe/gui/util/EnabledSourcesLoader.kt").read_text(encoding="utf-8")
@@ -273,7 +273,7 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertIn("PUBLIC_RELEASE_VERSION=PASS", pathlib.Path(
             "tools/require_monotonic_public_beta.py"
         ).read_text(encoding="utf-8"))
-        self.assertIn("CURRENT_PATCHER_VERSION=2.8.2", self.source)
+        self.assertIn("CURRENT_PATCHER_VERSION=2.9.0", self.source)
         self.assertNotIn("OFFICIAL_PATCHER_BASE=v2.4.0", self.source)
 
     def test_monotonic_release_guard_rejects_same_older_and_malformed(self):

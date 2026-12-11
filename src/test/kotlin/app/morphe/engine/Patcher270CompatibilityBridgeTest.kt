@@ -37,12 +37,12 @@ class Patcher270CompatibilityBridgeTest {
     }
 
     @Test
-    fun `native patcher manifest and existing compatibility gate agree for 282`() {
-        assertEquals("2.8.2", PatcherCompatibility.currentPatcherVersion)
-        val mpp = bundle("same-or-older.mpp", "2.8.2")
+    fun `native patcher manifest and existing compatibility gate agree for 290`() {
+        assertEquals("2.9.0", PatcherCompatibility.currentPatcherVersion)
+        val mpp = bundle("same-or-older.mpp", "2.9.0")
         val parsed = assertNotNull(PatchBundleManifest.of(mpp))
-        assertEquals("2.8.2", parsed.patcherVersion)
-        assertFalse(parsed.requiresNewerPatcher("2.8.2"))
+        assertEquals("2.9.0", parsed.patcherVersion)
+        assertFalse(parsed.requiresNewerPatcher("2.9.0"))
         assertEquals(parsed.patcherVersion, PatcherCompatibility.requiredPatcherVersion(mpp))
         assertNull(PatcherCompatibility.incompatibilityMessage(mpp))
     }
@@ -51,16 +51,16 @@ class Patcher270CompatibilityBridgeTest {
     fun `newer signed-patcher requirement remains blocked before any loading`() {
         val mpp = bundle("requires-newer.mpp", "3.0.0")
         val parsed = assertNotNull(PatchBundleManifest.of(mpp))
-        assertTrue(parsed.requiresNewerPatcher("2.8.2"))
+        assertTrue(parsed.requiresNewerPatcher("2.9.0"))
         val message = assertNotNull(PatcherCompatibility.incompatibilityMessage(mpp))
         assertTrue(message.contains("3.0.0"))
-        assertTrue(message.contains("2.8.2"))
+        assertTrue(message.contains("2.9.0"))
     }
 
     @Test
     fun `legacy version remains permitted but is not incorrectly trusted`() {
         val mpp = bundle("legacy.mpp", "1.8.0")
-        assertFalse(assertNotNull(PatchBundleManifest.of(mpp)).requiresNewerPatcher("2.8.2"))
+        assertFalse(assertNotNull(PatchBundleManifest.of(mpp)).requiresNewerPatcher("2.9.0"))
         assertNull(PatcherCompatibility.incompatibilityMessage(mpp))
         // Trust remains separately gated by PatchBundleSignature / configured source identity.
     }

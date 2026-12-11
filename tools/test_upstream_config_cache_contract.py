@@ -274,7 +274,7 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional
         # and CI-validated 2.7 API migration. Fail closed on partial upgrades.
-        self.assertIn('morphe-patcher = "2.8.2"', self.versions)
+        self.assertIn('morphe-patcher = "2.9.0"', self.versions)
         self.assertIn('arsclib = "e016e76dcc"', self.versions)
         self.assertNotIn('morphe-patcher = "2.5.0"', self.versions)
         self.assertIn("merger.mergeBundle(", self.patch_engine)
