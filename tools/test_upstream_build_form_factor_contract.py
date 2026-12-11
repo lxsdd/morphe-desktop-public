@@ -71,6 +71,25 @@ class BuildFormFactorContractTest(unittest.TestCase):
         )
 
 
+    def test_compose_113_bootstrap_pins_all_six_native_skiko_runtimes(self):
+        gradle = Path("build.gradle.kts").read_text(encoding="utf-8")
+        generator = Path("buildSrc/src/main/java/app/morphe/tasks/GenerateBootstrapConstantsTask.java").read_text(encoding="utf-8")
+        loader = read("engine/BootstrapDownloader.kt")
+        self.assertIn('val skikoPlatformRuntimes = configurations.create("skikoPlatformRuntimes")', gradle)
+        self.assertIn("isTransitive = false", gradle)
+        self.assertIn("artifactFiles.from(bootstrapDependencies, skikoPlatformRuntimes)", gradle)
+        self.assertIn("skikoVersion.set(provider { composeSkikoVersion })", gradle)
+        for platform in (
+            "macos-x64", "macos-arm64", "linux-x64",
+            "linux-arm64", "windows-x64", "windows-arm64",
+        ):
+            self.assertIn('"' + platform + '"', gradle)
+            self.assertIn('"skiko-awt-runtime-' + platform + '"', generator)
+        self.assertIn("BootstrapConstants.SKIKO_HASHES[targetName]", loader)
+        self.assertIn("expectedHash = skikoHash", loader)
+        self.assertNotIn("artifactFiles.from(bootstrapDependencies)\n", gradle)
+        self.assertNotIn("actions/upload-artifact", Path(".github/workflows/build_pull_request.yml").read_text())
+
     def test_quick_history_is_persisted_before_success_navigation(self):
         quick = read("gui/ui/screens/quick/QuickPatchViewModel.kt")
         callback = quick.split("patchResult.fold(", 1)[1].split(

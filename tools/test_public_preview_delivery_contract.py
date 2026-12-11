@@ -60,15 +60,16 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertNotIn('custom-v2.2-core-preview-$short', self.source)
         self.assertNotIn('The internal app version may still show 2.1.1', self.source)
 
-    def test_patcher_282_real_experimental_source_is_immutable_and_not_an_app_update(self):
+    def test_patcher_290_real_experimental_source_is_immutable_and_not_an_app_update(self):
         catalog = pathlib.Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
         workflow = pathlib.Path(".github/workflows/build_pull_request.yml").read_text(encoding="utf-8")
         test = pathlib.Path("src/test/kotlin/app/morphe/engine/OfficialStablePatchBundleSmokeTest.kt").read_text(encoding="utf-8")
         self.assertIn('morphe-patcher = "2.9.0"', catalog)
-        self.assertIn("v2.6.0-dev.7/patches-2.6.0-dev.7.mpp", workflow)
-        self.assertIn("544ca2f3d216e315fa08048917f5d4d971e53c46a4d8a55ecb3d7b531b53c686", workflow)
+        self.assertIn("v2.6.0-dev.10/patches-2.6.0-dev.10.mpp", workflow)
+        self.assertIn("36f397dcc3df2803ecfc3004e50cf5dce3d52fae96bc85db3dbcac92febf1bc9", workflow)
         self.assertIn("MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE", workflow)
-        self.assertIn("experimentalOfficialBundleLoadsWithPatcher282AndKeepsSigner", test)
+        self.assertNotIn("v2.6.0-dev.7/patches-2.6.0-dev.7.mpp", workflow)
+        self.assertIn("experimentalOfficialBundleLoadsWithPatcher290AndKeepsSigner", test)
         self.assertIn('assertEquals("2.9.0", PatcherCompatibility.currentPatcherVersion)', test)
 
     def test_upstream23_source_progress_is_really_wired_without_weaker_custom_guards(self):

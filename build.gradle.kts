@@ -56,6 +56,29 @@ val bootstrapDependencies = configurations.create("bootstrapDependencies") {
     extendsFrom(configurations.implementation.get())
 }
 
+// Compose 1.13 depends on the "runtime-all" Skiko JAR. The GUI bootstrap
+// intentionally downloads one OS/architecture-specific runtime on demand.
+// Resolve all six exact platform artifacts at build time to pin their real
+// SHA-256 bytes, without fetching binaries into a user-facing release.
+val composeSkikoVersion: String by lazy {
+    bootstrapDependencies.incoming.resolutionResult.allComponents
+        .mapNotNull { it.moduleVersion }
+        .firstOrNull { it.group == "org.jetbrains.skiko" }
+        ?.version
+        ?: error("Could not resolve Skiko version from Compose dependencies")
+}
+
+val skikoPlatformRuntimes = configurations.create("skikoPlatformRuntimes") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+    withDependencies {
+        listOf("macos-x64", "macos-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64").forEach { target ->
+            add(project.dependencies.create("org.jetbrains.skiko:skiko-awt-runtime-$target:$composeSkikoVersion"))
+        }
+    }
+}
+
 dependencies {
     api(libs.morphe.patcher)
     implementation(libs.arsclib)
@@ -105,14 +128,8 @@ aboutLibraries {
 tasks {
     val generateBootstrapConstants = register<GenerateBootstrapConstantsTask>("generateBootstrapConstants") {
         description = "Generates BootstrapConstants.kt containing Skiko and JNA runtime artifact hashes for OS platforms"
-        artifactFiles.from(bootstrapDependencies)
-        skikoVersion.set(provider {
-            bootstrapDependencies.incoming.resolutionResult.allComponents
-                .mapNotNull { it.moduleVersion }
-                .firstOrNull { it.group == "org.jetbrains.skiko" }
-                ?.version
-                ?: error("Could not resolve Skiko version from Compose dependencies")
-        })
+        artifactFiles.from(bootstrapDependencies, skikoPlatformRuntimes)
+        skikoVersion.set(provider { composeSkikoVersion })
         jnaVersion.set(libs.versions.jna)
         oshiVersion.set(libs.versions.oshi)
         outputDir.set(layout.buildDirectory.dir("generated/source/bootstrap/main/app/morphe/engine"))
