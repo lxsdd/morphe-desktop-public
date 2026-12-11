@@ -344,6 +344,10 @@ class PatchRepository(
             }
         }
 
+        // Freeze the source trust pin BEFORE the first network byte is fetched.
+        // Reading it only after download lets a concurrent trust change be
+        // silently mistaken for the trust that authorized this request.
+        val pinnedBefore = readSigningKey()
         // Stream into an isolated, non-MPP staging file; never overwrite a
         // live cache entry until the complete bundle signature is verified.
         val pending = try {
@@ -363,7 +367,6 @@ class PatchRepository(
                 throw SecurityException("Remote download returned an unexpected staging path")
             }
 
-            val pinnedBefore = readSigningKey()
             val signer = verifyFreshSigner(pending, release.publicKey)
             // A trust change during network I/O must not inherit stale approval.
             if (readSigningKey() != pinnedBefore) {

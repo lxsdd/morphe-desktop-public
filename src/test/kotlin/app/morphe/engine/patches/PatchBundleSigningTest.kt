@@ -604,6 +604,48 @@ class PatchBundleSigningTest {
         assertTrue(refusal.exists())
     }
 
+
+    @Test
+    fun `a signer pin changed during transfer cannot authorize a newly downloaded bundle`() = runBlocking {
+        val originallyTrusted = createBundle("race-original", 30, KEY)
+        val changedSigner = createBundle("race-new", 31, OTHER_KEY)
+        val (originalRelease, originalRemote) =
+            releaseWithAsset("v8.11.0", "race-original.mpp", originallyTrusted)
+        val repo = PatchRepository(originalRemote)
+        repo.downloadPatches(originalRelease).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+
+        val asset = ReleaseAsset(
+            name = "race-new.mpp",
+            downloadUrl = "https://example.com/race-new",
+            size = changedSigner.length(),
+        )
+        val release = Release(tagName = "v8.11.1", assets = listOf(asset))
+        val remote = object : RemotePatchSource by MockRemoteSource(repoPath) {
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset,
+                targetFile: File,
+                onProgress: ((bytesRead: Long, contentLength: Long?) -> Unit)?
+            ): Result<File> {
+                changedSigner.copyTo(targetFile, overwrite = true)
+                // Model another writer changing the persisted owner approval
+                // while network I/O is still active.
+                File(PatchCache.sourceDir(repoPath), "signing.key").writeText(OTHER_PUBLIC_KEY)
+                return Result.success(targetFile)
+            }
+        }
+        val result = PatchRepository(remote).downloadPatches(release)
+        assertIs<SecurityException>(result.exceptionOrNull())
+        assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertFalse(PatchCache.cachedFile(repoPath, release, asset).exists(),
+            "No downloaded bundle may be published under changed signer trust")
+        assertEquals(OTHER_PUBLIC_KEY, repo.readSigningKey(),
+            "Never silently rewrite another actor's changed signer pin")
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
+    }
+
     companion object {
         const val KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
         const val PUBLIC_KEY = "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg="
