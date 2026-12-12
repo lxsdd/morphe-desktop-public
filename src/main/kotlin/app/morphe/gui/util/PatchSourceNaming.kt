@@ -46,6 +46,16 @@ object PatchSourceNaming {
         }
     }
 
+    /** Preserve deliberately configured names; a bundle manifest can rename
+     * only an invalid/raw or automatically URL/file-derived source label.
+     * This pure check never changes source identity, signer trust or URL.
+     */
+    fun keepConfiguredName(name: String, url: String?, filePath: String?): Boolean =
+        !isRawOrCorruptedName(name) &&
+            !name.equals(suggestNameFromUrl(url), ignoreCase = true) &&
+            !(filePath != null &&
+                name.equals(File(filePath).nameWithoutExtension, ignoreCase = true))
+
     /** Resolves a human-readable patch source name from candidate name, file, or sources. */
     fun resolveSourceName(
         file: File? = null,
@@ -74,6 +84,7 @@ object PatchSourceNaming {
                 val repoMatch = sources.firstOrNull { s ->
                     val repo = s.url?.removePrefix("https://github.com/")
                         ?.removePrefix("https://gitlab.com/")
+                        ?.removePrefix("https://codeberg.org/")
                         ?.trimEnd('/')
                     repo != null && parentName.equals(repo.replace("/", "-"), ignoreCase = true)
                 }

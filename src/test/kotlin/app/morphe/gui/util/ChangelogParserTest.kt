@@ -5,12 +5,31 @@
 
 package app.morphe.gui.util
 
+import app.morphe.gui.data.model.PatchSource
+import app.morphe.gui.data.model.PatchSourceType
+import app.morphe.gui.data.repository.patchSourceChangelogUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ChangelogParserTest {
+
+    @Test
+    fun `Codeberg changelog stays on configured provider and selected channel`() {
+        val source = PatchSource(id = "cb", name = "Example", type = PatchSourceType.CODEBERG,
+            url = "https://codeberg.org/example/patches")
+        assertEquals("https://codeberg.org/example/patches/raw/branch/main/CHANGELOG.md",
+            patchSourceChangelogUrl(source, false))
+        assertEquals("https://codeberg.org/example/patches/raw/branch/dev/CHANGELOG.md",
+            patchSourceChangelogUrl(source, true))
+        assertEquals(null, patchSourceChangelogUrl(source.copy(type = PatchSourceType.GITHUB), false))
+        assertEquals(null, patchSourceChangelogUrl(source.copy(url = "https://github.com/example/patches"), false))
+        assertEquals(null, patchSourceChangelogUrl(source.copy(type = PatchSourceType.LOCAL), false))
+        assertEquals("https://raw.githubusercontent.com/example/patches/main/CHANGELOG.md",
+            patchSourceChangelogUrl(source.copy(type = PatchSourceType.GITHUB,
+                url = "https://github.com/example/patches"), false))
+    }
 
     private val sample = """
         ## [1.39.0](https://github.com/MorpheApp/morphe-patches/compare/v1.38.0...v1.39.0) (2026-08-05)
@@ -156,5 +175,45 @@ class ChangelogParserTest {
             changes, "2.1.0", listOf("Reddit"), latestSelectedVersion = "2.2.0"))
         assertTrue(ChangelogParser.hasChangesFor(
             changes, "2.2.0", listOf("YouTube"), latestSelectedVersion = "2.3.0-dev.5"))
+    }
+    @Test
+    fun `grouped official audio change belongs to YouTube and YouTube Music`() {
+        val grouped = ChangelogParser.parse("""
+            ## [2.4.0](https://x/compare/v2.3.0...v2.4.0) (2026-11-26)
+            * **YouTube / YouTube Music - Force original audio:** Fix returning from background
+        """.trimIndent())
+        for (app in listOf("YouTube", "YouTube Music")) {
+            assertTrue(ChangelogParser.hasChangesFor(grouped, "2.3.0", listOf(app), "2.4.0"))
+            assertFalse(ChangelogParser.hasChangesFor(grouped, "2.4.0", listOf(app), "2.4.0"))
+        }
+        for (other in listOf("Reddit", "YouTube Kids", "Music", "SoundCloud")) {
+            assertFalse(ChangelogParser.hasChangesFor(grouped, "2.3.0", listOf(other), "2.4.0"))
+        }
+    }
+
+    @Test
+    fun `group member matching cannot borrow similarly named app updates`() {
+        val grouped = ChangelogParser.parse("""
+            ## [2.5.0](https://x/compare) (2026-11-30)
+            * **YouTube Music / Reddit:** Fix both applications
+            * **YouTube Kids:** Fix kids-only crash
+        """.trimIndent())
+        assertFalse(ChangelogParser.hasChangesFor(grouped, "2.4.0", listOf("YouTube")))
+        assertTrue(ChangelogParser.hasChangesFor(grouped, "2.4.0", listOf("YouTube Music")))
+        assertTrue(ChangelogParser.hasChangesFor(grouped, "2.4.0", listOf("Reddit")))
+    }
+
+    @Test
+    fun `grouped experimental additions cannot become stable patch updates`() {
+        val grouped = ChangelogParser.parse("""
+            ## [2.5.0-dev.7](https://x/compare) (2026-11-30)
+            * **YouTube & YouTube Music - Player:** Fix glass controls
+            ## [2.4.0](https://x/compare) (2026-11-26)
+            * **YouTube / YouTube Music:** Add experimental support for 21.50.101
+        """.trimIndent())
+        assertFalse(ChangelogParser.hasChangesFor(grouped, "2.3.0", listOf("YouTube"), "2.4.0"))
+        assertFalse(ChangelogParser.hasChangesFor(grouped, "2.3.0", listOf("YouTube Music"), "2.4.0"))
+        assertTrue(ChangelogParser.hasChangesFor(grouped, "2.4.0", listOf("YouTube"), "2.5.0-dev.7"))
+        assertTrue(ChangelogParser.hasChangesFor(grouped, "2.4.0", listOf("YouTube Music"), "2.5.0-dev.7"))
     }
 }

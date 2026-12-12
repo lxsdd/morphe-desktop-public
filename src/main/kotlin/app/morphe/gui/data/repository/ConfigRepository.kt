@@ -20,6 +20,8 @@ import app.morphe.gui.ui.theme.ThemePreference
 import app.morphe.gui.ui.theme.ThemeStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -36,7 +38,8 @@ open class ConfigRepository {
         classDiscriminator = "#kind"
     }
 
-    private var cachedConfig: AppConfig? = null
+    @Volatile private var cachedConfig: AppConfig? = null
+    private val loadMutex = Mutex()
 
     /**
      * Load config from file, or return default if not exists.
@@ -44,30 +47,29 @@ open class ConfigRepository {
     open suspend fun loadConfig(): AppConfig = withContext(Dispatchers.IO) {
         cachedConfig?.let { return@withContext it }
 
-        // One-time migration from the legacy per-OS app-data path to the
-        // unified morphe-data location. Runs once and is a no-op thereafter.
-        ConfigMigration.runIfNeeded()
-
-        val configFile = MorpheData.configFile
-
-        try {
-            if (configFile.exists()) {
-                val content = configFile.readText()
-                val config = json.decodeFromString<AppConfig>(content)
-                cachedConfig = config
-                Logger.info("Config loaded from ${configFile.absolutePath}")
-                config
-            } else {
-                Logger.info("No config file found, using defaults")
-                val default = AppConfig()
-                saveConfig(default)
-                default
+        // Only one startup caller may migrate/load/create the shared default.
+        loadMutex.withLock {
+            cachedConfig?.let { return@withLock it }
+            ConfigMigration.runIfNeeded()
+            val configFile = MorpheData.configFile
+            try {
+                if (configFile.exists()) {
+                    val config = json.decodeFromString<AppConfig>(configFile.readText())
+                    cachedConfig = config
+                    Logger.info("Config loaded from ${configFile.absolutePath}")
+                    config
+                } else {
+                    val default = AppConfig()
+                    saveConfig(default)
+                    default
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Never save defaults over a corrupt or unreadable user config.
+                Logger.error("Failed to load config; in-memory defaults only", e)
+                AppConfig()
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.error("Failed to load config, using defaults", e)
-            AppConfig()
         }
     }
 
@@ -106,6 +108,11 @@ open class ConfigRepository {
         saveConfig(current.copy(useSharpCorners = enabled))
     }
 
+    suspend fun setUseOutlines(enabled: Boolean) {
+        val current = loadConfig()
+        saveConfig(current.copy(useOutlines = enabled))
+    }
+
     suspend fun setHomeAppSortMode(mode: String) {
         val current = loadConfig()
         saveConfig(current.copy(homeAppSortMode = mode))
@@ -137,6 +144,24 @@ open class ConfigRepository {
     suspend fun setEnableParallax(enabled: Boolean) {
         val current = loadConfig()
         saveConfig(current.copy(enableParallax = enabled))
+    }
+
+    suspend fun setShowLocalAppIcons(enabled: Boolean) {
+        val current = loadConfig()
+        saveConfig(current.copy(showLocalAppIcons = enabled))
+    }
+
+    suspend fun setShowMoreAppsCard(enabled: Boolean) {
+        val current = loadConfig()
+        saveConfig(current.copy(showMoreAppsCard = enabled))
+    }
+
+    /** Persists only a user's explicit confirmation of the external-source notice. */
+    suspend fun setCommunityNoticeAcknowledged() {
+        val current = loadConfig()
+        if (!current.communityNoticeAcknowledged) {
+            saveConfig(current.copy(communityNoticeAcknowledged = true))
+        }
     }
     
     suspend fun setCustomAccentColorArgb(color: Int?) {
@@ -208,7 +233,7 @@ open class ConfigRepository {
         if (current.userDidChooseUpdateChannel && saved != null) {
             return saved
         }
-        val derived = if (currentVersion.contains("dev")) {
+        val derived = if (currentVersion.contains("-")) {
             UpdateChannelPreference.DEV
         } else {
             UpdateChannelPreference.STABLE
@@ -255,7 +280,7 @@ open class ConfigRepository {
     }
 
     /** Updates an existing patch source. */
-    suspend fun updatePatchSource(updated: PatchSource) {
+    open suspend fun updatePatchSource(updated: PatchSource) {
         val current = loadConfig()
         val existing = current.patchSource.find { it.id == updated.id }
         if (existing == null) return
@@ -266,6 +291,16 @@ open class ConfigRepository {
             )
         } else {
             updated
+        }
+
+        // Do not let an endpoint edit create an ambiguous legacy GitHub
+        // directory shared with another source's signer and MPP cache.
+        if (current.patchSource.any {
+            it.id != existing.id &&
+                PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(it, newSource)
+        }) {
+            Logger.warn("Refused source endpoint update: ambiguous legacy GitHub cache directory")
+            return
         }
 
         val updatedPrefs = if (existing.usePreRelease != updated.usePreRelease) {
@@ -328,7 +363,7 @@ open class ConfigRepository {
     }
 
     /** Removes a patch source by ID if deletable. */
-    suspend fun removePatchSource(id: String) {
+    open suspend fun removePatchSource(id: String) {
         val current = loadConfig()
         val source = current.patchSource.find { it.id == id }
         if (source == null || !source.deletable) return

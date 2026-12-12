@@ -29,6 +29,15 @@ class RepositoryLinksTest {
         "https://gitlab.com/owner/repo",
     )
 
+    @Test fun `Codeberg source and legacy history stay provider isolated`() {
+        val codeberg = source(PatchSourceType.CODEBERG, "https://codeberg.org/owner/repo")
+        assertUrl(codeberg, "https://codeberg.org/owner/repo")
+        assertNull(RepositoryLinks.resolve(source(PatchSourceType.CODEBERG, "https://github.com/owner/repo")))
+        assertNull(RepositoryLinks.resolve(source(PatchSourceType.CODEBERG, "https://codeberg.org.evil.invalid/owner/repo")))
+        // The pre-Codeberg owner/repo-only history ID cannot prove Codeberg provenance.
+        assertNull(RepositoryLinks.legacyRepositoryId(codeberg))
+    }
+
     @Test fun `local and missing URLs do not resolve`() {
         assertNull(RepositoryLinks.resolve(source(PatchSourceType.LOCAL, "https://github.com/owner/repo")))
         assertNull(RepositoryLinks.resolve(source(PatchSourceType.GITHUB, null)))

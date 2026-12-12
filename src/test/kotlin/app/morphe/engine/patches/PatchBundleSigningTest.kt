@@ -133,7 +133,7 @@ class PatchBundleSigningTest {
     }
 
     @Test
-    fun `refused release is cached without re-downloading`() = runBlocking {
+    fun `refused signer is freshly reverified before another owner prompt`() = runBlocking {
         val bundle1 = createBundle("b1", 1, KEY)
         val (release1, remote1) = releaseWithAsset("v1.0.0", "patches-1.mpp", bundle1)
         val repo = PatchRepository(remote1)
@@ -161,12 +161,17 @@ class PatchBundleSigningTest {
         assertTrue(firstResult.isFailure)
         assertEquals(1, downloadCount)
 
-        // Second attempt fails immediately from cache without calling downloadAsset
+        // A persisted refused marker alone must not supply a trusted signer.
+        // Forging its second line cannot change the actual fresh bundle signer.
+        val refused = File(PatchCache.sourceDir(repoPath), "refused-release")
+        val marker = refused.readLines().first()
+        refused.writeText("$marker\n$PUBLIC_KEY")
         val secondResult = repo2.downloadPatches(release2)
         assertTrue(secondResult.isFailure)
         val ex = assertIs<PatchBundleSignerChangedException>(secondResult.exceptionOrNull())
         assertEquals(OTHER_PUBLIC_KEY, ex.signer)
-        assertEquals(1, downloadCount, "Should not re-download a release already refused for its signer")
+        assertEquals(2, downloadCount, "A new trusted signer prompt requires new online evidence")
+        assertEquals(PUBLIC_KEY, repo2.readSigningKey(), "Local signer pin remains unchanged")
     }
 
     @Test
@@ -210,7 +215,7 @@ class PatchBundleSigningTest {
     }
 
     @Test
-    fun `cached bundle with mismatched or missing signer throws PatchBundleSignerChangedException`() = runBlocking {
+    fun `cached unsigned bundle fails as integrity error without signer review`() = runBlocking {
         // First bundle is signed and pins KEY
         val bundle1 = createBundle("b1", 1, KEY)
         val (release1, remote1) = releaseWithAsset("v1.0.0", "patches-1.mpp", bundle1)
@@ -230,8 +235,11 @@ class PatchBundleSigningTest {
         val repo2 = PatchRepository(remote2)
         val res = repo2.downloadPatches(release2)
         assertTrue(res.isFailure, "Cached unsigned bundle must not be trusted when a key is pinned")
-        val ex = assertIs<PatchBundleSignerChangedException>(res.exceptionOrNull())
-        assertNull(ex.signer)
+        assertIs<SecurityException>(res.exceptionOrNull())
+        assertFalse(res.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertTrue(cachedTarget.isFile, "Untrusted cached bytes must not be deleted")
+        assertEquals(PUBLIC_KEY, repo2.readSigningKey(), "Existing trust pin must remain unchanged")
+        assertFalse(File(PatchCache.sourceDir(repoPath), "refused-release").exists())
     }
 
     @Test
@@ -241,6 +249,182 @@ class PatchBundleSigningTest {
 
         assertEquals(RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY, repo.signingKey)
         assertEquals("9d49 663c 29c8 9930", repo.signingKeyFingerprint)
+    }
+
+    @Test
+    fun `GitLab lookalike path does not inherit official GitHub signing key`() {
+        val officialPath = RemotePatchSourceFactory.DEFAULT_REPO_PATH
+        val gitlab = object : RemotePatchSource by MockRemoteSource(officialPath) {
+            override val provider: PatchProvider = PatchProvider.GITLAB
+        }
+        val real = PatchRepository(MockRemoteSource(officialPath))
+        val other = PatchRepository(gitlab)
+        assertEquals(RemotePatchSourceFactory.OFFICIAL_PATCHES_SIGNING_KEY, real.officialSigningKey)
+        assertNull(other.officialSigningKey)
+        assertNotEquals(real.cacheKey, other.cacheKey)
+    }
+
+    @Test
+    fun `GitLab legacy pin prompts only for the actual verified signer of a fresh bundle`() = runBlocking {
+        val signed = createBundle("isolated-gitlab", 3, KEY)
+        val (release, githubRemote) = releaseWithAsset(
+            "v1.0.0", "patches-gitlab.mpp", signed,
+        )
+        var downloads = 0
+        val gitlabRemote = object : RemotePatchSource by githubRemote {
+            override val provider = PatchProvider.GITLAB
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset,
+                targetFile: File,
+                onProgress: ((Long, Long?) -> Unit)?,
+            ): Result<File> {
+                downloads++
+                return githubRemote.downloadAsset(asset, targetFile, onProgress)
+            }
+        }
+        val repo = PatchRepository(gitlabRemote)
+        val legacyKey = File(PatchCache.sourceDir(repoPath), "signing.key")
+            .apply { writeText(OTHER_PUBLIC_KEY) }
+        val scopedCache = PatchCache.sourceDir(repo.cacheKey)
+        try {
+            val blocked = repo.downloadPatches(release)
+            assertTrue(blocked.isFailure)
+            val actual = assertIs<PatchBundleSignerChangedException>(blocked.exceptionOrNull())
+            assertEquals(PUBLIC_KEY, actual.signer)
+            assertEquals(1, downloads, "Only an isolated review download is allowed")
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+            assertFalse(scopedCache.resolve("signing.key").exists())
+            assertFalse(PatchCache.cachedFile(repo.cacheKey, release, release.assets.first()).exists())
+            assertFalse(scopedCache.listFiles().orEmpty().any { it.name.startsWith(".morphe-signer-review-") })
+
+            // Approval is explicit and scoped; no old shared signing decision
+            // was copied or erased by the signer-only inspection.
+            repo.trustSigningKey(actual.signer)
+            val allowed = repo.downloadPatches(release)
+            assertTrue(allowed.isSuccess)
+            assertEquals(2, downloads)
+            assertEquals(PUBLIC_KEY, repo.signingKey)
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+        } finally {
+            scopedCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `ambiguous legacy trust cannot be dismissed by an unsigned probe`() = runBlocking {
+        val unsigned = createBundle("unsigned-gitlab-probe", 4)
+        val (release, githubRemote) = releaseWithAsset(
+            "v1.0.0", "unsigned-gitlab.mpp", unsigned,
+        )
+        val gitlabRemote = object : RemotePatchSource by githubRemote {
+            override val provider = PatchProvider.GITLAB
+        }
+        val repo = PatchRepository(gitlabRemote)
+        val legacyKey = File(PatchCache.sourceDir(repoPath), "signing.key")
+            .apply { writeText(OTHER_PUBLIC_KEY) }
+        val scopedCache = PatchCache.sourceDir(repo.cacheKey)
+        try {
+            val result = repo.downloadPatches(release)
+            assertTrue(result.isFailure)
+            assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+            assertTrue(result.exceptionOrNull() is SecurityException)
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+            assertFalse(scopedCache.resolve("signing.key").exists())
+            assertFalse(scopedCache.listFiles().orEmpty().any { it.name.startsWith(".morphe-signer-review-") })
+        } finally {
+            scopedCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `ambiguous signer trust refuses offline cached bundles with no online release`() = runBlocking {
+        val source = object : RemotePatchSource {
+            override val provider = PatchProvider.GITLAB
+            override val repoPath = this@PatchBundleSigningTest.repoPath
+            override suspend fun listReleases(): Result<List<Release>> =
+                Result.failure(IllegalStateException("synthetic offline"))
+            override suspend fun fetchLatestFromManifest(prerelease: Boolean): Result<Release> =
+                Result.failure(IllegalStateException("synthetic offline"))
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset,
+                targetFile: File,
+                onProgress: ((Long, Long?) -> Unit)?,
+            ): Result<File> = Result.failure(IllegalStateException("offline: no download"))
+        }
+        val repo = PatchRepository(source)
+        val legacyKey = File(PatchCache.sourceDir(repoPath), "signing.key")
+            .apply { writeText(OTHER_PUBLIC_KEY) }
+        val scopedCache = PatchCache.sourceDir(repo.cacheKey)
+        try {
+            scopedCache.resolve("v1.0.0__unverified.mpp").writeText("do not load")
+            val result = PatchResolver.resolveRemote(repo, usePreRelease = false)
+            assertNull(result.patchFile)
+            assertIs<PatchResolver.Error.LegacyTrustReviewRequired>(result.error)
+            assertEquals(OTHER_PUBLIC_KEY, legacyKey.readText())
+        } finally {
+            scopedCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `signed previously enrolled bundle remains usable with verified offline fallback`() = runBlocking {
+        val signed = createBundle("verified-offline", 4, KEY)
+        val (release, remote) = releaseWithAsset("v8.1.0", "verified-offline.mpp", signed)
+        val repo = PatchRepository(remote)
+        val online = repo.downloadPatches(release).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertEquals(online, repo.verifyCachedBundleForOffline(online).getOrThrow())
+        assertEquals(online, repo.getVerifiedCachedFile(release))
+        val resolved = PatchResolver.resolveRemote(repo, usePreRelease = false)
+        assertTrue(resolved.isOffline)
+        assertEquals(online, resolved.patchFile)
+    }
+
+    @Test
+    fun `offline tampered signed bundle fails closed without altering signer pin`() = runBlocking {
+        val original = createBundle("original-offline", 5, KEY)
+        val tampered = createBundle("different-signer-offline", 6, OTHER_KEY)
+        val (release, remote) = releaseWithAsset("v8.2.0", "offline-tampered.mpp", original)
+        val repo = PatchRepository(remote)
+        val cached = repo.downloadPatches(release).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        tampered.copyTo(cached, overwrite = true)
+        val verification = repo.verifyCachedBundleForOffline(cached)
+        assertTrue(verification.isFailure)
+        assertIs<SecurityException>(verification.exceptionOrNull())
+        assertFalse(verification.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertNull(repo.getVerifiedCachedFile(release))
+        val resolved = PatchResolver.resolveRemote(repo, usePreRelease = false)
+        assertNull(resolved.patchFile)
+        assertIs<PatchResolver.Error.OfflineCacheUnverified>(resolved.error)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(cached.exists(), "A failed verification must not delete user cache data")
+    }
+
+    @Test
+    fun `unsigned online bundle does not gain unchecked offline trust`() = runBlocking {
+        val unsigned = createBundle("unsigned-offline", 7)
+        val (release, remote) = releaseWithAsset("v8.3.0", "unsigned-offline.mpp", unsigned)
+        val repo = PatchRepository(remote)
+        val cached = repo.downloadPatches(release).getOrThrow()
+        assertNull(repo.readSigningKey())
+        assertTrue(repo.verifyCachedBundleForOffline(cached).isFailure)
+        assertNull(repo.getVerifiedCachedFile(release))
+        val result = PatchResolver.resolveRemote(repo, usePreRelease = false)
+        assertNull(result.patchFile)
+        assertIs<PatchResolver.Error.OfflineCacheUnverified>(result.error)
+        assertTrue(cached.exists())
+    }
+
+    @Test
+    fun `offline verifier cannot be tricked into reading a sibling source bundle`() = runBlocking {
+        val signed = createBundle("outside-root", 8, KEY)
+        val (release, remote) = releaseWithAsset("v8.4.0", "outside-root.mpp", signed)
+        val repo = PatchRepository(remote)
+        repo.downloadPatches(release).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(repo.verifyCachedBundleForOffline(signed).isFailure)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
     }
 
     @Test
@@ -289,6 +473,177 @@ class PatchBundleSigningTest {
         val resExpected = repoExpected.downloadPatches(releaseExpected)
         assertTrue(resExpected.isSuccess)
         assertEquals(PUBLIC_KEY, repoExpected.signingKey)
+    }
+
+
+    @Test
+    fun `valid signed cache is reused without a second online download`() = runBlocking {
+        val bundle = createBundle("signed-cache-reuse", 20, KEY)
+        val (release, remote) = releaseWithAsset("v8.4.0", "signed-cache-reuse.mpp", bundle)
+        val repo = PatchRepository(remote)
+        val original = repo.downloadPatches(release).getOrThrow()
+        remote.files.clear()
+        assertEquals(original, repo.downloadPatches(release).getOrThrow())
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+    }
+
+    @Test
+    fun `locally swapped cached signer never generates a trust prompt`() = runBlocking {
+        val original = createBundle("cache-original", 21, KEY)
+        val swapped = createBundle("cache-other-signer", 22, OTHER_KEY)
+        val (release, remote) = releaseWithAsset("v8.5.0", "cache-signer-swap.mpp", original)
+        val repo = PatchRepository(remote)
+        val cached = repo.downloadPatches(release).getOrThrow()
+        swapped.copyTo(cached, overwrite = true)
+        remote.files.clear()
+        val result = repo.downloadPatches(release)
+        assertTrue(result.isFailure)
+        assertIs<SecurityException>(result.exceptionOrNull())
+        assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(cached.isFile)
+        assertFalse(File(PatchCache.sourceDir(repoPath), "refused-release").exists())
+    }
+
+    @Test
+    fun `malformed release path never triggers remote download`() = runBlocking {
+        var downloads = 0
+        val remote = object : RemotePatchSource by MockRemoteSource(repoPath) {
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset, targetFile: File,
+                onProgress: ((bytesRead: Long, contentLength: Long?) -> Unit)?
+            ): Result<File> {
+                downloads++
+                return Result.success(targetFile)
+            }
+        }
+        val repo = PatchRepository(remote)
+        for (name in listOf("../escape.mpp", "..\\escape.mpp", "C:\\outside.mpp", "bad?.mpp")) {
+            val release = Release(
+                tagName = "v8.6.0",
+                assets = listOf(ReleaseAsset(name = name, downloadUrl = "https://example.com/asset"))
+            )
+            assertIs<SecurityException>(repo.downloadPatches(release).exceptionOrNull())
+        }
+        assertEquals(0, downloads)
+        assertNull(repo.readSigningKey())
+    }
+
+
+    @Test
+    fun `normal online download stages and publishes only fully verified bundles`() = runBlocking {
+        val verified = createBundle("staged-valid", 24, KEY)
+        val (release, remote) = releaseWithAsset("v8.7.0", "staged-valid.mpp", verified)
+        val target = PatchCache.cachedFile(repoPath, release, release.assets.first())
+        val repo = PatchRepository(remote)
+        val output = repo.downloadPatches(release).getOrThrow()
+        assertEquals(target.canonicalFile, output.canonicalFile)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertEquals(PUBLIC_KEY, PatchBundleSignature.verify(target))
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
+    }
+
+    @Test
+    fun `a partial failed download never publishes a cache bundle`() = runBlocking {
+        val asset = ReleaseAsset(name = "partial.mpp", downloadUrl = "https://example.com/partial")
+        val release = Release(tagName = "v8.8.0", assets = listOf(asset))
+        val remote = object : RemotePatchSource by MockRemoteSource(repoPath) {
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset, targetFile: File,
+                onProgress: ((bytesRead: Long, contentLength: Long?) -> Unit)?
+            ): Result<File> {
+                targetFile.writeText("partial bytes; not an MPP")
+                return Result.failure(IllegalStateException("interrupted stream"))
+            }
+        }
+        val repo = PatchRepository(remote)
+        assertTrue(repo.downloadPatches(release).isFailure)
+        assertFalse(PatchCache.cachedFile(repoPath, release, asset).exists())
+        assertNull(repo.readSigningKey())
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
+    }
+
+    @Test
+    fun `untrusted signer is never published or enrolled by the staging path`() = runBlocking {
+        val enrolled = createBundle("first-staged", 25, KEY)
+        val unexpected = createBundle("unexpected-staged", 26, OTHER_KEY)
+        val (firstRelease, firstRemote) = releaseWithAsset("v8.9.0", "first-staged.mpp", enrolled)
+        val repo = PatchRepository(firstRemote)
+        repo.downloadPatches(firstRelease).getOrThrow()
+        val (secondRelease, secondRemote) = releaseWithAsset("v8.9.1", "unexpected-staged.mpp", unexpected)
+        val result = PatchRepository(secondRemote).downloadPatches(secondRelease)
+        assertIs<PatchBundleSignerChangedException>(result.exceptionOrNull())
+        assertFalse(PatchCache.cachedFile(repoPath, secondRelease, secondRelease.assets.first()).exists())
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
+    }
+
+    @Test
+    fun `offline refused release cannot claim a signer from local marker`() = runBlocking {
+        val original = createBundle("marker-original", 27, KEY)
+        val unexpected = createBundle("marker-other", 28, OTHER_KEY)
+        val (first, remoteFirst) = releaseWithAsset("v8.10.0", "marker-first.mpp", original)
+        PatchRepository(remoteFirst).downloadPatches(first).getOrThrow()
+        val (second, remoteSecond) = releaseWithAsset("v8.10.1", "marker-second.mpp", unexpected)
+        val repo = PatchRepository(remoteSecond)
+        assertIs<PatchBundleSignerChangedException>(repo.downloadPatches(second).exceptionOrNull())
+        val refusal = File(PatchCache.sourceDir(repoPath), "refused-release")
+        val marker = refusal.readLines().first()
+        refusal.writeText("$marker\n$OTHER_PUBLIC_KEY")
+        remoteSecond.files.clear()
+        val result = repo.downloadPatches(second)
+        assertTrue(result.isFailure)
+        assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertTrue(refusal.exists())
+    }
+
+
+    @Test
+    fun `a signer pin changed during transfer cannot authorize a newly downloaded bundle`() = runBlocking {
+        val originallyTrusted = createBundle("race-original", 30, KEY)
+        val changedSigner = createBundle("race-new", 31, OTHER_KEY)
+        val (originalRelease, originalRemote) =
+            releaseWithAsset("v8.11.0", "race-original.mpp", originallyTrusted)
+        val repo = PatchRepository(originalRemote)
+        repo.downloadPatches(originalRelease).getOrThrow()
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+
+        val asset = ReleaseAsset(
+            name = "race-new.mpp",
+            downloadUrl = "https://example.com/race-new",
+            size = changedSigner.length(),
+        )
+        val release = Release(tagName = "v8.11.1", assets = listOf(asset))
+        val remote = object : RemotePatchSource by MockRemoteSource(repoPath) {
+            override suspend fun downloadAsset(
+                asset: ReleaseAsset,
+                targetFile: File,
+                onProgress: ((bytesRead: Long, contentLength: Long?) -> Unit)?
+            ): Result<File> {
+                changedSigner.copyTo(targetFile, overwrite = true)
+                // Model another writer changing the persisted owner approval
+                // while network I/O is still active.
+                File(PatchCache.sourceDir(repoPath), "signing.key").writeText(OTHER_PUBLIC_KEY)
+                return Result.success(targetFile)
+            }
+        }
+        val result = PatchRepository(remote).downloadPatches(release)
+        assertIs<SecurityException>(result.exceptionOrNull())
+        assertFalse(result.exceptionOrNull() is PatchBundleSignerChangedException)
+        assertFalse(PatchCache.cachedFile(repoPath, release, asset).exists(),
+            "No downloaded bundle may be published under changed signer trust")
+        assertEquals(OTHER_PUBLIC_KEY, repo.readSigningKey(),
+            "Never silently rewrite another actor's changed signer pin")
+        assertFalse(PatchCache.sourceDir(repoPath).listFiles().orEmpty().any {
+            it.name.startsWith(".morphe-bundle-")
+        })
     }
 
     companion object {

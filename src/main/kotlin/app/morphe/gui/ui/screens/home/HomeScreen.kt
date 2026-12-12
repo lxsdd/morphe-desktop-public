@@ -17,10 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.currentBackStackEntryAsState
+import app.morphe.engine.OriginalApkStore
 import app.morphe.engine.model.PatchedAppRecord
 import app.morphe.engine.model.VersionResolution
 import app.morphe.engine.model.VersionStatus
 import app.morphe.engine.patches.SupportedAppCatalog
+import app.morphe.engine.patches.additionalPublishedReleases
+import app.morphe.engine.patches.isComparablePublishedReleaseTag
 import app.morphe.engine.patches.resolveVersionStatus
 import app.morphe.engine.util.AdbException
 import app.morphe.gui.LocalModeState
@@ -38,6 +41,9 @@ import app.morphe.gui.ui.components.ChangelogDialog
 import app.morphe.gui.ui.components.DeviceInstallConfirmationDialog
 import app.morphe.gui.ui.components.MorpheErrorBar
 import app.morphe.gui.ui.components.SourceManagementSheet
+import app.morphe.gui.ui.components.SourceOnlineAudit
+import app.morphe.gui.ui.components.mayAuditPublishedSource
+import app.morphe.gui.ui.components.sameSourceAuditIdentity
 import app.morphe.gui.ui.components.SourcesPage
 import app.morphe.gui.ui.screens.home.components.ForgetConfirmDialog
 import app.morphe.gui.ui.screens.home.components.FullScreenDropZone
@@ -71,6 +77,7 @@ import app.morphe.gui.util.sourceSignerChangedMap
 import app.morphe.gui.util.sourceSigningKeyFingerprintMap
 import app.morphe.gui.util.sourceSigningKeyMap
 import app.morphe.gui.util.sourceUpdateMap
+import app.morphe.gui.util.sourceAdditionalReleaseMap
 import app.morphe.gui.util.sourceVersionMap
 import app.morphe.gui.ui.screens.home.components.proceedToPatching
 import app.morphe.gui.ui.theme.Defaults
@@ -79,6 +86,7 @@ import java.awt.Desktop
 import java.io.File
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,6 +138,60 @@ fun HomeScreenContent(
     val coroutineScope = rememberCoroutineScope()
     val patchSourceManager: PatchSourceManager = koinInject()
     val allSources by patchSourceManager.allSources.collectAsState()
+
+    // The per-source action performs only a fresh published-release listing. It never
+    // downloads a bundle or changes signer trust, patch selection, APKs or devices.
+    // Keep an identity snapshot alongside each result so stale async responses from
+    // a renamed/replaced source never appear as another source's release evidence.
+    val sourceOnlineAudits = remember {
+        mutableStateMapOf<String, Pair<PatchSource, SourceOnlineAudit>>()
+    }
+    val visibleSourceAudits = sourceOnlineAudits.mapNotNull { (id, item) ->
+        val live = allSources.firstOrNull { it.id == id }
+        if (sameSourceAuditIdentity(item.first, live)) id to item.second else null
+    }.toMap()
+    val onAuditSource: (String) -> Unit = { sourceId ->
+        val source = patchSourceManager.allSources.value.firstOrNull {
+            it.id == sourceId && mayAuditPublishedSource(it)
+        }
+        val previousAudit = sourceOnlineAudits[sourceId]
+        if (source != null && (previousAudit == null ||
+            !sameSourceAuditIdentity(previousAudit.first, source) ||
+            previousAudit.second != SourceOnlineAudit.Checking)
+        ) {
+            sourceOnlineAudits[sourceId] = source to SourceOnlineAudit.Checking
+            coroutineScope.launch {
+                val repo = patchSourceManager.getRepositoryForSource(source)
+                val response = try {
+                    withContext(Dispatchers.IO) { repo?.auditPublishedReleases() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val live = patchSourceManager.allSources.value.firstOrNull { it.id == sourceId }
+                if (sourceOnlineAudits[sourceId]?.first != source) return@launch
+                if (!sameSourceAuditIdentity(source, live)) {
+                    sourceOnlineAudits.remove(sourceId)
+                    return@launch
+                }
+                val published = response?.getOrNull()
+                val status = if (published == null) {
+                    SourceOnlineAudit.Failed
+                } else {
+                    val loadedVersion = viewModel.getResolvedSourcesSnapshot()
+                        ?.usableResolvedSources
+                        ?.firstOrNull { it.source.id == sourceId }
+                        ?.resolvedVersion
+                    SourceOnlineAudit.Checked(
+                        alternatives = additionalPublishedReleases(loadedVersion, published),
+                        comparableToLoadedVersion = isComparablePublishedReleaseTag(loadedVersion),
+                    )
+                }
+                sourceOnlineAudits[sourceId] = source to status
+            }
+        }
+    }
 
     val pagerState = rememberPagerState(initialPage = uiState.selectedPage.ordinal) { HomePage.entries.size }
     val openPage: (HomePage) -> Unit = { page ->
@@ -184,13 +246,24 @@ fun HomeScreenContent(
     }
 
     var forgetConfirm by remember { mutableStateOf<PatchedAppRecord?>(null) }
-    val onForget: (String) -> Unit = { pkg -> forgetConfirm = viewModel.getPatchedRecord(pkg) }
+    var forgetDeleteOriginal by remember { mutableStateOf(false) }
+    val onForget: (String) -> Unit = { pkg ->
+        forgetDeleteOriginal = false
+        forgetConfirm = viewModel.getPatchedRecord(pkg)
+    }
     forgetConfirm?.let { record ->
         ForgetConfirmDialog(
             record = record,
+            hasKeptOriginal = OriginalApkStore.shared.keptOriginalOf(record) != null,
+            deleteOriginal = forgetDeleteOriginal,
+            onDeleteOriginalChange = { forgetDeleteOriginal = it },
             onDismiss = { forgetConfirm = null },
             onConfirm = {
-                viewModel.forgetPatchedApp(record.packageName)
+                viewModel.forgetPatchedApp(
+                    record.packageName,
+                    deleteOriginal = forgetDeleteOriginal,
+                    expectedOriginalPath = record.inputApkPath,
+                )
                 forgetConfirm = null
             },
         )
@@ -263,18 +336,31 @@ fun HomeScreenContent(
 
     var uninstallConfirm by remember { mutableStateOf<PatchedAppRecord?>(null) }
     var uninstallAlsoForget by remember { mutableStateOf(false) }
+    var uninstallDeleteOriginal by remember { mutableStateOf(false) }
     val onUninstall: (String) -> Unit = { pkg ->
         uninstallAlsoForget = false
+        uninstallDeleteOriginal = false
         uninstallConfirm = viewModel.getPatchedRecord(pkg)
     }
     uninstallConfirm?.let { record ->
         UninstallConfirmDialog(
             record = record,
             alsoForget = uninstallAlsoForget,
-            onAlsoForgetChange = { uninstallAlsoForget = it },
+            onAlsoForgetChange = {
+                uninstallAlsoForget = it
+                if (!it) uninstallDeleteOriginal = false
+            },
+            hasKeptOriginal = OriginalApkStore.shared.keptOriginalOf(record) != null,
+            deleteOriginal = uninstallDeleteOriginal,
+            onDeleteOriginalChange = { uninstallDeleteOriginal = it },
             onDismiss = { uninstallConfirm = null },
             onConfirm = {
-                viewModel.uninstallPatchedApp(record.packageName, alsoForget = uninstallAlsoForget)
+                viewModel.uninstallPatchedApp(
+                    record.packageName,
+                    alsoForget = uninstallAlsoForget,
+                    deleteOriginal = uninstallAlsoForget && uninstallDeleteOriginal,
+                    expectedOriginalPath = record.inputApkPath,
+                )
                 uninstallConfirm = null
             },
         )
@@ -488,6 +574,9 @@ fun HomeScreenContent(
             sourceVersions = snapshot.sourceVersionMap(),
             sourceChannels = snapshot.sourceChannelMap(),
             sourceUpdates = snapshot.sourceUpdateMap(),
+            sourceAdditionalReleases = snapshot.sourceAdditionalReleaseMap(),
+            onAuditSource = onAuditSource,
+            sourceAudits = visibleSourceAudits,
             sourceErrors = snapshot.sourceErrorMap(),
             sourceSigningKeyFingerprints = snapshot.sourceSigningKeyFingerprintMap(),
             sourceSigningKeys = snapshot.sourceSigningKeyMap(),
@@ -696,9 +785,12 @@ fun HomeScreenContent(
                             uiState = uiState,
                             onDismissUpdateSession = { viewModel.dismissUpdateForSession() },
                             onDismissUpdateVersion = { viewModel.dismissUpdateForVersion() },
+                            onRetryUpdateCheck = { viewModel.refreshUpdateCheck() },
+                            onDismissUpdateCheckFailure = { viewModel.dismissUpdateCheckFailure() },
                             onDismissMultiSourceHint = { viewModel.dismissMultiSourceHint() },
                             onManageSources = { openPage(HomePage.SOURCES) },
                             onDismissSourcesFailed = { viewModel.dismissSourcesFailedBanner() },
+                            onDismissSourceUpdate = { viewModel.dismissSourceUpdateBanner() },
                             onShowChangelog = { showChangelogDialog = true },
                         )
                         HorizontalPager(
@@ -714,6 +806,9 @@ fun HomeScreenContent(
                                         sourceVersions = snapshot.sourceVersionMap(),
                                         sourceChannels = snapshot.sourceChannelMap(),
                                         sourceUpdates = snapshot.sourceUpdateMap(),
+                                        sourceAdditionalReleases = snapshot.sourceAdditionalReleaseMap(),
+                                        onAuditSource = onAuditSource,
+                                        sourceAudits = visibleSourceAudits,
                                         sourceErrors = snapshot.sourceErrorMap(),
                                         sourceSigningKeyFingerprints = snapshot.sourceSigningKeyFingerprintMap(),
                                         sourceSigningKeys = snapshot.sourceSigningKeyMap(),

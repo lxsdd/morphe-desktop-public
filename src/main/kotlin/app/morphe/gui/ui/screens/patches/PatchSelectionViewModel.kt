@@ -8,6 +8,7 @@ package app.morphe.gui.ui.screens.patches
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.morphe.engine.PatchEngine
+import app.morphe.engine.OriginalApkStore
 import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_ALIAS
 import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_PASSWORD
 import app.morphe.engine.apk.AndroidArchitectures
@@ -22,6 +23,7 @@ import app.morphe.engine.patches.PatchRepository
 import app.morphe.engine.patches.PatchResolver
 import app.morphe.engine.patches.SupportedAppCatalog
 import app.morphe.engine.model.PatchMetadata
+import app.morphe.engine.model.forBuildIn
 import app.morphe.engine.util.Logger
 import app.morphe.gui.data.model.PatchSource
 import app.morphe.gui.data.model.PatchSourceType
@@ -120,6 +122,10 @@ class PatchSelectionViewModel(
 
     private var defaultOutputDirectory: String? = null
     private var autoCleanupTempFiles: Boolean = true
+    /** Evidence from the real APK/bundle manifest, not a version-name hint. */
+    private var inspectedApkVersionCode: Long? = null
+    // Persisted choices of other builds sharing this package must never be erased.
+    private var otherBuildPatchesByBundle: Map<String, Set<String>> = emptyMap()
 
     private val _uiState = MutableStateFlow(
         PatchSelectionUiState(
@@ -138,8 +144,9 @@ class PatchSelectionViewModel(
         viewModelScope.launch {
             val config = engineConfigRepository.loadConfig()
             autoCleanupTempFiles = config.autoCleanupTempFiles
-            // Resolved default output directory path.
+            // Never patch *into* original-apks when a retained input was chosen.
             defaultOutputDirectory = config.resolvedDefaultOutputDirectory()?.absolutePath
+                ?: OriginalApkStore.shared.outputBaseFor(File(apkPath))?.absolutePath
             // Derive architectures from the APK if not provided.
             val arches = apkArchitectures.ifEmpty {
                 withContext(Dispatchers.IO) {
@@ -178,10 +185,31 @@ class PatchSelectionViewModel(
                 }
             }
 
+            // Build-specific patches may be selected only if the real APK
+            // manifest agrees with the selected package and version.
+            val inspection = withContext(Dispatchers.IO) {
+                ApkInspector.inspect(File(apkPath))
+            }
+            inspectedApkVersionCode = inspection
+                ?.takeIf { it.packageName == packageName && (apkVersion.isBlank() || it.versionName == apkVersion) }
+                ?.versionCode?.toLong()
+
             val patchesResult = loadFromAllPaths()
 
             patchesResult.fold(
-                onSuccess = { rawBundles ->
+                onSuccess = { loadedBundles ->
+                    // Only sources splitting a package into multiple build classes
+                    // are narrowed; never borrow another source's TV declaration.
+                    val bySource = withContext(Dispatchers.IO) {
+                        loadedBundles.map { it.patches }.forBuildIn(packageName, File(apkPath))
+                    }
+                    val rawBundles = loadedBundles.zip(bySource) { bundle, patches ->
+                        if (patches === bundle.patches) bundle else bundle.copy(patches = patches)
+                    }
+                    otherBuildPatchesByBundle = loadedBundles.zip(rawBundles).associate { (original, narrowed) ->
+                        original.bundleId to original.patches.mapTo(mutableSetOf()) { it.name } -
+                            narrowed.patches.mapTo(mutableSetOf()) { it.name }
+                    }
                     Logger.info(
                         "Loaded ${rawBundles.size} bundle(s), " +
                             "${rawBundles.sumOf { it.patches.size }} total patches for $packageName"
@@ -304,13 +332,15 @@ class PatchSelectionViewModel(
     }
 
     fun isPatchCompatible(patch: PatchMetadata): Boolean =
-        patch.isUniversal || patch.isCompatibleWith(packageName, apkVersion.ifBlank { null })
+        patch.isUniversal || patch.isCompatibleWith(
+            packageName, apkVersion.ifBlank { null }, versionCode = inspectedApkVersionCode,
+        )
 
     fun compatiblePatchCount(bundle: BundlePatches): Int =
         compatiblePatchCount(bundle.patches)
 
     fun compatiblePatchCount(patches: List<PatchMetadata>): Int =
-        patches.count { !it.isUniversal && it.isCompatibleWith(packageName, apkVersion.ifBlank { null }) }
+        patches.count { !it.isUniversal && isPatchCompatible(it) }
 
     private fun computeBundleDefaults(bundle: BundlePatches, hasAnyCompatibleBundle: Boolean): Set<String> {
         return if (apkVersion.isNotBlank() && hasAnyCompatibleBundle) {
@@ -547,13 +577,17 @@ class PatchSelectionViewModel(
                 val patchNamesInBundle = patches.mapTo(mutableSetOf()) { it.name }
                 val scopedOptions = groupedOptions.filterKeys { it in patchNamesInBundle }
 
-                seenPatchesRepository.save(packageName, bundleName, patchNamesInBundle)
+                val otherBuildPatches = otherBuildPatchesByBundle[bundleId].orEmpty()
+                seenPatchesRepository.save(
+                    packageName, bundleName, patchNamesInBundle, keeping = otherBuildPatches,
+                )
                 preferencesRepository.save(
                     sourceName = bundleName,
                     packageName = packageName,
                     enabledPatchNames = enabledNames,
                     disabledPatchNames = disabledNames,
                     options = scopedOptions,
+                    keeping = otherBuildPatches,
                 )
             }
 
@@ -623,6 +657,8 @@ class PatchSelectionViewModel(
             failOnError = !continueOnError,
             disablePurge = !autoCleanupTempFiles,
             recordHistory = true,
+            // Read the live persisted preference at action time, never a cached MOVE mode.
+            saveOriginalApk = engineConfigRepository.configFlow.value?.resolvedOriginalApkMode(),
             appDisplayName = apkName,
             historyMetadata = PatchEngine.HistoryMetadata(
                 originalPackageName = packageName,

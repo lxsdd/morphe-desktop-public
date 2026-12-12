@@ -7,11 +7,11 @@ package app.morphe.engine.config
 
 import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_ALIAS
 import app.morphe.engine.PatchEngine.Config.Companion.DEFAULT_KEYSTORE_PASSWORD
+import app.morphe.engine.SaveOriginalApk
 import app.morphe.engine.apk.AndroidArchitectures
 import app.morphe.engine.util.AndroidSdkLocator
 import app.morphe.engine.util.PortablePaths
 import app.morphe.patcher.apk.ApkUtils
-import app.morphe.patcher.dex.BytecodeMode
 import java.io.File
 import kotlinx.serialization.Serializable
 
@@ -28,14 +28,23 @@ data class EngineConfig(
     val autoRouteLinksAfterInstall: Boolean = false,
     val disableStockLinksAfterInstall: Boolean = false,
     val autoCleanupTempFiles: Boolean = true,
+    /** Explicit opt-in; absent or unrecognized value is always OFF. */
+    val originalApkRetention: String = "OFF",
     val developerOptions: Boolean = false,
     val excludedMppPatterns: List<String> = emptyList(),
     val lastLocalPatchDir: String? = null,
+    /** Legacy persisted value, ignored by Patcher >= 2.7; retained for settings migration. */
     val bytecodeMode: String = "STRIP_FAST",
     val validateFingerprints: Boolean = false,
     val verifyWithSdk: Boolean = false,
     val customAndroidSdkPath: String? = null,
 ) {
+    fun resolvedOriginalApkMode(): SaveOriginalApk? = when (originalApkRetention) {
+        "COPY" -> SaveOriginalApk.COPY
+        "MOVE" -> SaveOriginalApk.MOVE
+        else -> null
+    }
+
     fun resolvedDefaultOutputDirectory(): File? =
         defaultOutputDirectory?.let(PortablePaths::resolve)
 
@@ -50,16 +59,13 @@ data class EngineConfig(
         return resolvedCustomAndroidSdkPath() ?: AndroidSdkLocator.detectSdkPath()
     }
 
-    fun resolvedBytecodeMode(): BytecodeMode =
-        runCatching { BytecodeMode.valueOf(bytecodeMode) }.getOrDefault(BytecodeMode.STRIP_FAST)
-
     fun toKeyStoreDetails(): ApkUtils.KeyStoreDetails? {
         val ks = resolvedKeystorePath() ?: return null
         return ApkUtils.KeyStoreDetails(
             keyStore = ks,
             keyStorePassword = keystorePassword,
             alias = keystoreAlias.ifEmpty { DEFAULT_KEYSTORE_ALIAS },
-            password = keystoreEntryPassword.ifEmpty { DEFAULT_KEYSTORE_PASSWORD },
+            password = keystoreEntryPassword,
         )
     }
 }
