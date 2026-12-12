@@ -343,7 +343,7 @@ e4f7285e335f673439c547a5c8fee79b768440b8	src/main/kotlin/app/morphe/gui/ui/compo
 1659e908af6fed0c4c80ad824bd6293a81995994	src/main/kotlin/app/morphe/gui/ui/components/MorphePanel.kt
 b2fa85e7ac40c25c223064792831a0f976dc148f	src/main/kotlin/app/morphe/gui/ui/components/MorphePathInput.kt
 735f9f9f32b39c3848f01e18c404cdd220a88289	src/main/kotlin/app/morphe/gui/ui/components/MorpheScrollbar.kt
-73c95dc41aa11a4e5cd0a72a77b4a98ed07fddc4	src/main/kotlin/app/morphe/gui/ui/components/MorpheSliderOptions.kt
+a743877562ee5c55115166430e862f0908447919	src/main/kotlin/app/morphe/gui/ui/components/MorpheSliderOptions.kt
 435c3cd1cd62a9a1a5df2155d781b5761bff2eda	src/main/kotlin/app/morphe/gui/ui/components/MorpheSwitch.kt
 8d7a7a0e861b33eb19fb2119bbfb68dc3a2b5be9	src/main/kotlin/app/morphe/gui/ui/components/MorpheTooltip.kt
 a62220e696227909189ccd0607f15ab6eb628a3c	src/main/kotlin/app/morphe/gui/ui/components/NavigationPill.kt
