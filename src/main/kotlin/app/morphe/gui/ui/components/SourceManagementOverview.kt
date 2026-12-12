@@ -6,6 +6,7 @@ package app.morphe.gui.ui.components
 
 import app.morphe.gui.data.model.PatchSource
 import app.morphe.gui.data.model.PatchSourceType
+import app.morphe.gui.util.RepositoryLinks
 import java.io.File
 import java.util.Locale
 
@@ -70,11 +71,15 @@ internal fun visibleManagedSources(
             PatchSourceType.DEFAULT -> "default built-in official"
             PatchSourceType.GITHUB -> "github remote"
             PatchSourceType.GITLAB -> "gitlab remote"
+            PatchSourceType.CODEBERG -> "codeberg forgejo remote"
             PatchSourceType.LOCAL -> "local"
         }
-        val shownRemote = if (source.type == PatchSourceType.GITHUB ||
-            source.type == PatchSourceType.GITLAB || source.type == PatchSourceType.DEFAULT
-        ) source.url.orEmpty().substringBefore('?').substringBefore('#') else ""
+        val shownRemote = when (source.type) {
+            PatchSourceType.CODEBERG -> RepositoryLinks.resolve(source)?.url.orEmpty()
+            PatchSourceType.GITHUB, PatchSourceType.GITLAB, PatchSourceType.DEFAULT ->
+                source.url.orEmpty().substringBefore('?').substringBefore('#')
+            PatchSourceType.LOCAL -> ""
+        }
         val localBasename = if (source.type == PatchSourceType.LOCAL)
             source.filePath?.let { File(it).name }.orEmpty() else ""
         val corpus = "${source.name} $visibleType $shownRemote $localBasename"

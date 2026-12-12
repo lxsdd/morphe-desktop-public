@@ -59,6 +59,20 @@ class SourceManagementOverviewTest {
         assertTrue(visibleManagedSources(sources, SourceViewFilter.ALL, "unknown-secret-token", emptySet(), emptySet()).isEmpty())
     }
 
+    @Test fun `Codeberg search includes provider and repository while retaining source filters`() {
+        val codeberg = community.copy(id = "cb", name = "Other Patches", type = PatchSourceType.CODEBERG,
+            url = "https://codeberg.org/example/forge")
+        val invalid = codeberg.copy(id = "bad", url = "https://github.com/other/wrong")
+        val list = sources + codeberg + invalid
+        fun search(query: String, filter: SourceViewFilter = SourceViewFilter.ALL) =
+            visibleManagedSources(list, filter, query, emptySet(), emptySet()).map(PatchSource::id)
+        assertEquals(listOf("cb"), search("codeberg example/forge"))
+        assertEquals(listOf("cb", "bad"), search("forgejo"))
+        assertEquals(emptyList(), search("other/wrong"))
+        assertEquals(listOf("cb"), search("codeberg example/forge", SourceViewFilter.ENABLED))
+        assertEquals(emptyList(), search("codeberg example/forge", SourceViewFilter.ATTENTION))
+    }
+
     @Test fun `filtering and search never permit a partial persistent reorder`() {
         assertTrue(sourceOrderEditable(true, 3, SourceViewFilter.ALL, "  "))
         assertFalse(sourceOrderEditable(true, 3, SourceViewFilter.ENABLED, ""))

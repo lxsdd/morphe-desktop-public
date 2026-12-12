@@ -287,7 +287,7 @@ f45982d2be825b7475d2710dd1b984b9d074dc76	src/main/kotlin/app/morphe/gui/data/con
 234a7c14b8d32162d168c375db2d0e1a03773364	src/main/kotlin/app/morphe/gui/data/model/MorpheFill.kt
 4099d8b4144c1c3712c8f262f76ef65465d4b975	src/main/kotlin/app/morphe/gui/data/model/Patch.kt
 823fe364f99efea295f8fa3797ab93baaa86f63d	src/main/kotlin/app/morphe/gui/data/model/SupportedApp.kt
-4bee6beca856acb5d9756c459bd3102c9908e00b	src/main/kotlin/app/morphe/gui/data/repository/ChangelogRepository.kt
+aa0a08da3f93c37c39d7c698ccc1a290fa925eac	src/main/kotlin/app/morphe/gui/data/repository/ChangelogRepository.kt
 932fd469739219d3eccc68c1c607a6fe854ea707	src/main/kotlin/app/morphe/gui/data/repository/ConfigMigration.kt
 0d5ff687ff471dfd11e31a2a10d52c5b96cb1e49	src/main/kotlin/app/morphe/gui/data/repository/ConfigRepository.kt
 9e2db5cd4d12427512bd394cee27723c4b8fa1a7	src/main/kotlin/app/morphe/gui/data/repository/LanguageRepository.kt
@@ -369,7 +369,7 @@ c6a04b3e3290a74d342ef99031f6bdb366e7a03b	src/main/kotlin/app/morphe/gui/ui/compo
 37e8b930cb21d0abfeb92d5578a609e143125dd1	src/main/kotlin/app/morphe/gui/ui/components/SettingsDialog.kt
 58e6090a564031218bce0ac3f40b7c9b2933bd32	src/main/kotlin/app/morphe/gui/ui/components/SigningKeyTrustDialog.kt
 293874f69712235c60090cd3e2f9d6e70f070b90	src/main/kotlin/app/morphe/gui/ui/components/SlimInputs.kt
-1cf963b0a5655659849aecbcff7b74e892c8881d	src/main/kotlin/app/morphe/gui/ui/components/SourceManagementOverview.kt
+f63d66b23f61abf2bc70d259650ae0f1be48ec08	src/main/kotlin/app/morphe/gui/ui/components/SourceManagementOverview.kt
 bd21616797a9476e7a7201772c5d0dbd51560f29	src/main/kotlin/app/morphe/gui/ui/components/SourceManagementSheet.kt
 19ce9831de779dd57d1f4eb4cd83d68dadfb6391	src/main/kotlin/app/morphe/gui/ui/components/SourceOnlineAudit.kt
 fd2ec1f067da6763c419e02e8021aa999e316bed	src/main/kotlin/app/morphe/gui/ui/components/SourcesPage.kt
@@ -631,7 +631,7 @@ cb457b790aa94339495a46484f130f0a8968bfa7	src/test/kotlin/app/morphe/gui/data/rep
 aea1f15ad789210df5ffa65a6b90b8065380d730	src/test/kotlin/app/morphe/gui/ui/components/MorpheDialogHostStateTest.kt
 ada66b78de73298e1fcede77cf3f3ec0823eaf13	src/test/kotlin/app/morphe/gui/ui/components/PatchSourceRemovalGuardTest.kt
 a110087d28e71b261b7d652b78de68a342c1028d	src/test/kotlin/app/morphe/gui/ui/components/settings/SettingsSearchRoutingTest.kt
-2b224477decb3ffcfb4e57bdf6a2f3cdd2684106	src/test/kotlin/app/morphe/gui/ui/components/SourceManagementOverviewTest.kt
+0e1c7305091a522484ad8ac1a6a36725d9eab480	src/test/kotlin/app/morphe/gui/ui/components/SourceManagementOverviewTest.kt
 97fb35e1d277efb2eda2d3632a49e48161a4f6eb	src/test/kotlin/app/morphe/gui/ui/components/SourceOnlineAuditTest.kt
 747f37a154e4b6c5de00adf6706715391bb0b388	src/test/kotlin/app/morphe/gui/ui/components/SourceUpdateBannerStateTest.kt
 b91748ffbfb13b306d78744ef13b83d35dc132bb	src/test/kotlin/app/morphe/gui/ui/components/SourceUrlPreviewTest.kt
@@ -673,7 +673,7 @@ f8bfb4107e87dbe716e04b165e5d36e3f8a86703	src/test/kotlin/app/morphe/gui/util/App
 19900125a336de8e000ec1be2b18572ba01cbbeb	src/test/kotlin/app/morphe/gui/util/AppUpdateStatusTest.kt
 588e79287410ae4afb46f7d924794865ad214f74	src/test/kotlin/app/morphe/gui/util/BackgroundWorkTest.kt
 97bfda7faf2b6978e22a6c58b7296a42431fd32a	src/test/kotlin/app/morphe/gui/util/BuildCodeSupportTest.kt
-7ee2ef0d91dfdffa59ec31e0a903d91aae7a5ea3	src/test/kotlin/app/morphe/gui/util/ChangelogParserTest.kt
+db80ca82e1da8ba31f0fb4c485f8d23e6f799389	src/test/kotlin/app/morphe/gui/util/ChangelogParserTest.kt
 3ed936e069627d756396c01682eb9c413bb98d5a	src/test/kotlin/app/morphe/gui/util/DeviceAppDiscoveryTest.kt
 3c58988068be6bc676aa6128c8b98837e65cbe45	src/test/kotlin/app/morphe/gui/util/DeviceAppImportPortTest.kt
 c5be84df700cd1d9fa71ad46de5a7eb9293808b4	src/test/kotlin/app/morphe/gui/util/DeviceAppImportTest.kt

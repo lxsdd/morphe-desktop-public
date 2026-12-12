@@ -5,12 +5,31 @@
 
 package app.morphe.gui.util
 
+import app.morphe.gui.data.model.PatchSource
+import app.morphe.gui.data.model.PatchSourceType
+import app.morphe.gui.data.repository.patchSourceChangelogUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ChangelogParserTest {
+
+    @Test
+    fun `Codeberg changelog stays on configured provider and selected channel`() {
+        val source = PatchSource(id = "cb", name = "Example", type = PatchSourceType.CODEBERG,
+            url = "https://codeberg.org/example/patches")
+        assertEquals("https://codeberg.org/example/patches/raw/branch/main/CHANGELOG.md",
+            patchSourceChangelogUrl(source, false))
+        assertEquals("https://codeberg.org/example/patches/raw/branch/dev/CHANGELOG.md",
+            patchSourceChangelogUrl(source, true))
+        assertEquals(null, patchSourceChangelogUrl(source.copy(type = PatchSourceType.GITHUB), false))
+        assertEquals(null, patchSourceChangelogUrl(source.copy(url = "https://github.com/example/patches"), false))
+        assertEquals(null, patchSourceChangelogUrl(source.copy(type = PatchSourceType.LOCAL), false))
+        assertEquals("https://raw.githubusercontent.com/example/patches/main/CHANGELOG.md",
+            patchSourceChangelogUrl(source.copy(type = PatchSourceType.GITHUB,
+                url = "https://github.com/example/patches"), false))
+    }
 
     private val sample = """
         ## [1.39.0](https://github.com/MorpheApp/morphe-patches/compare/v1.38.0...v1.39.0) (2026-08-05)
