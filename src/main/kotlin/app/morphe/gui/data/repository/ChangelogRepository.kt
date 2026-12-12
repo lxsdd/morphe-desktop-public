@@ -6,6 +6,7 @@
 package app.morphe.gui.data.repository
 
 import app.morphe.engine.network.HttpService
+import app.morphe.engine.network.codebergHttpService
 import app.morphe.engine.patches.PatchProvider
 import app.morphe.engine.patches.RemotePatchSourceFactory
 import app.morphe.engine.util.Logger
@@ -42,7 +43,8 @@ class ChangelogRepository(
             mutex.withLock {
                 fresh(url)?.let { return@withContext it }
                 val entries = try {
-                    ChangelogParser.parse(http.request<String>(url))
+                    val sourceHttp = if (source.type == PatchSourceType.CODEBERG) codebergHttpService else http
+                    ChangelogParser.parse(sourceHttp.request<String>(url))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

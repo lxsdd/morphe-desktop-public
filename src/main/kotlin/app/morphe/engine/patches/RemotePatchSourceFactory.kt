@@ -6,6 +6,7 @@
 package app.morphe.engine.patches
 
 import app.morphe.engine.network.HttpService
+import app.morphe.engine.network.codebergHttpService
 import io.ktor.client.HttpClient
 
 /** URL parsing and provider detection for remote patch sources (GitHub, GitLab, pull requests, deep links). */
@@ -145,7 +146,7 @@ object RemotePatchSourceFactory {
             return when (provider) {
                 PatchProvider.GITHUB -> GitHubPatchSource(service, repoPath)
                 PatchProvider.GITLAB -> GitLabPatchSource(service, repoPath)
-                PatchProvider.CODEBERG -> CodebergPatchSource(service, repoPath)
+                PatchProvider.CODEBERG -> CodebergPatchSource(codebergHttpService, repoPath)
                 PatchProvider.GITHUB_PR -> {
                     val parts = repoPath.split('/')
                     val owner = parts.getOrNull(0) ?: ""
