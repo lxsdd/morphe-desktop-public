@@ -17,6 +17,8 @@ class SourceOnlineAuditTest {
         assertTrue(mayAuditPublishedSource(source("official", PatchSourceType.DEFAULT)))
         assertTrue(mayAuditPublishedSource(source("gh", PatchSourceType.GITHUB, "https://github.com/acme/patches")))
         assertTrue(mayAuditPublishedSource(source("gl", PatchSourceType.GITLAB, "https://gitlab.com/acme/patches")))
+        assertTrue(mayAuditPublishedSource(source("cb", PatchSourceType.CODEBERG, "https://codeberg.org/acme/patches")))
+        assertFalse(mayAuditPublishedSource(source("cb-wrong", PatchSourceType.CODEBERG, "https://gitlab.com/acme/patches")))
         assertFalse(mayAuditPublishedSource(source("pr", PatchSourceType.GITHUB, "https://github.com/acme/patches/pull/42")))
         assertFalse(mayAuditPublishedSource(source("local", PatchSourceType.LOCAL)))
         assertFalse(mayAuditPublishedSource(source("unknown", PatchSourceType.GITHUB, "https://evil.example/patches")))

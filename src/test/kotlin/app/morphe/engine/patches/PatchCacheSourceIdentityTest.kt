@@ -17,6 +17,15 @@ class PatchCacheSourceIdentityTest {
         val gitlab = PatchCache.cacheKey(PatchProvider.GITLAB, path)
         assertNotEquals(path, gitlab)
         assertNotEquals(PatchCache.cacheKey(PatchProvider.GITHUB, "gitlab/$path"), gitlab)
+        val codeberg = PatchCache.cacheKey(PatchProvider.CODEBERG, path)
+        assertNotEquals(path, codeberg)
+        assertNotEquals(gitlab, codeberg)
+        assertNotEquals(codeberg, PatchCache.cacheKey(PatchProvider.GITHUB_PR, path, "7"))
+        assertTrue(codeberg.startsWith("@codeberg@"))
+        assertNotEquals(
+            PatchCache.cacheKey(PatchProvider.CODEBERG, "owner-a/repo"),
+            PatchCache.cacheKey(PatchProvider.CODEBERG, "owner/a-repo"),
+        )
     }
 
     @Test

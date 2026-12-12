@@ -217,9 +217,16 @@ class PatchRepository(
         File(dir, REFUSED_RELEASE_FILE).delete()
     }
 
-    /** Legacy trust cannot be attributed to this GitLab/PR origin without owner review. */
-    fun hasUnresolvedLegacyTrust(): Boolean =
-        PatchCache.unresolvedLegacyTrust(repoPath, cacheKey)
+    /**
+     * Only GitLab/PR paths existed when historic GitHub cache aliases could
+     * occur. A newly introduced Codeberg source has NEVER owned that old
+     * GitHub cache and may not import or be held hostage by its signer pin.
+     */
+    fun hasUnresolvedLegacyTrust(): Boolean = when (remoteSource.provider) {
+        PatchProvider.GITLAB, PatchProvider.GITHUB_PR ->
+            PatchCache.unresolvedLegacyTrust(repoPath, cacheKey)
+        PatchProvider.GITHUB, PatchProvider.CODEBERG -> false
+    }
 
     /**
      * Offline use is strictly read-only and requires a previously pinned local

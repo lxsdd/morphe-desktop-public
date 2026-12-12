@@ -13,6 +13,7 @@ class SourceUrlPreviewTest {
         assertEquals(RemoteSourceInputKind.GITHUB, remoteSourceInputKind("MorpheApp/morphe-patches"))
         assertEquals(RemoteSourceInputKind.GITHUB, remoteSourceInputKind("https://github.com/MorpheApp/morphe-patches"))
         assertEquals(RemoteSourceInputKind.GITLAB, remoteSourceInputKind("https://gitlab.com/example/patches"))
+        assertEquals(RemoteSourceInputKind.CODEBERG, remoteSourceInputKind("https://codeberg.org/example/patches"))
         assertEquals(RemoteSourceInputKind.GITHUB_PR, remoteSourceInputKind("https://github.com/example/patches/pull/25"))
     }
 
@@ -26,6 +27,9 @@ class SourceUrlPreviewTest {
         ))
         assertTrue(remoteSourceIdentityChanged(
             "https://github.com/example/patches", "https://gitlab.com/example/patches",
+        ))
+        assertTrue(remoteSourceIdentityChanged(
+            "https://github.com/example/patches", "https://codeberg.org/example/patches",
         ))
         assertTrue(remoteSourceIdentityChanged(
             "https://github.com/example/patches", "https://github.com/example/other",

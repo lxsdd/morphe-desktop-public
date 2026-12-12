@@ -29,6 +29,7 @@ internal fun mayAuditPublishedSource(source: PatchSource): Boolean {
         when (source.type) {
             PatchSourceType.GITHUB -> parsed.provider == PatchProvider.GITHUB
             PatchSourceType.GITLAB -> parsed.provider == PatchProvider.GITLAB
+            PatchSourceType.CODEBERG -> parsed.provider == PatchProvider.CODEBERG
             PatchSourceType.DEFAULT -> true
             PatchSourceType.LOCAL -> false
         }

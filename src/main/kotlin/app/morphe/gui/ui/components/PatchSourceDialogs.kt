@@ -232,6 +232,7 @@ internal fun EditPatchSourceDialog(
                             isPullRequest -> stringResource(Res.string.patch_source_dialog_type_github_pr)
                             source.type == PatchSourceType.GITHUB -> stringResource(Res.string.patch_source_dialog_type_github_repo)
                             source.type == PatchSourceType.GITLAB -> stringResource(Res.string.patch_source_dialog_type_gitlab_repo)
+                            source.type == PatchSourceType.CODEBERG -> stringResource(Res.string.patch_source_dialog_type_codeberg_repo)
                             source.type == PatchSourceType.LOCAL -> stringResource(Res.string.patch_source_dialog_local_file_label)
                             else -> ""
                         },
@@ -249,7 +250,7 @@ internal fun EditPatchSourceDialog(
                     }
 
                     when (source.type) {
-                        PatchSourceType.GITHUB, PatchSourceType.GITLAB -> {
+                        PatchSourceType.GITHUB, PatchSourceType.GITLAB, PatchSourceType.CODEBERG -> {
                             LabeledField(label = stringResource(Res.string.patch_source_dialog_repo_url_label)) {
                                 SlimTextField(
                                     value = form.url,
@@ -313,7 +314,7 @@ internal fun EditPatchSourceDialog(
                 onClick = {
                     if (form.name.isBlank()) { form.error = errNameRequired; return@MorpheButton }
                     when (source.type) {
-                        PatchSourceType.GITHUB, PatchSourceType.GITLAB -> {
+                        PatchSourceType.GITHUB, PatchSourceType.GITLAB, PatchSourceType.CODEBERG -> {
                             // Re-resolve provider from URL in case the host was edited.
                             val resolved = resolveRemoteSourceUrl(form.url.trim())
                             if (resolved == null) {
@@ -365,6 +366,7 @@ private fun RemoteSourceInputHint(value: String) {
         RemoteSourceInputKind.UNRECOGNIZED -> stringResource(Res.string.patch_source_dialog_error_invalid_url)
         RemoteSourceInputKind.GITHUB -> stringResource(Res.string.custom_source_url_github_format)
         RemoteSourceInputKind.GITLAB -> stringResource(Res.string.custom_source_url_gitlab_format)
+        RemoteSourceInputKind.CODEBERG -> stringResource(Res.string.custom_source_url_codeberg_format)
         RemoteSourceInputKind.GITHUB_PR -> stringResource(Res.string.custom_source_url_pr_format)
     }
     Column(modifier = Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -386,7 +388,7 @@ private fun RemoteSourceInputHint(value: String) {
 
 internal data class ResolvedRemoteSource(
     val canonicalUrl: String,
-    val provider: PatchSourceType, // GITHUB or GITLAB only
+    val provider: PatchSourceType, // Explicit HTTPS remote provider, including Codeberg.
 )
 
 /** Parses and maps a remote source URL to a [ResolvedRemoteSource]. */
@@ -395,6 +397,7 @@ internal fun resolveRemoteSourceUrl(input: String): ResolvedRemoteSource? {
     val type = when (parsed.provider) {
         PatchProvider.GITHUB, PatchProvider.GITHUB_PR -> PatchSourceType.GITHUB
         PatchProvider.GITLAB -> PatchSourceType.GITLAB
+        PatchProvider.CODEBERG -> PatchSourceType.CODEBERG
     }
     return ResolvedRemoteSource(canonicalUrl = parsed.canonicalUrl, provider = type)
 }

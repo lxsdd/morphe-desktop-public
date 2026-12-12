@@ -151,7 +151,7 @@ data class PatchSource (
 
 @Serializable
 enum class PatchSourceType{
-    DEFAULT, GITHUB, GITLAB, LOCAL
+    DEFAULT, GITHUB, GITLAB, CODEBERG, LOCAL
 }
 
 /** Release channel preference for update notifications. */

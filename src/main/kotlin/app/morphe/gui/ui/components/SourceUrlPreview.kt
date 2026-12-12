@@ -7,7 +7,7 @@ package app.morphe.gui.ui.components
 import app.morphe.engine.patches.PatchProvider
 import app.morphe.engine.patches.RemotePatchSourceFactory
 
-internal enum class RemoteSourceInputKind { EMPTY, UNRECOGNIZED, GITHUB, GITLAB, GITHUB_PR }
+internal enum class RemoteSourceInputKind { EMPTY, UNRECOGNIZED, GITHUB, GITLAB, CODEBERG, GITHUB_PR }
 
 internal fun remoteSourceInputKind(input: String): RemoteSourceInputKind {
     if (input.isBlank()) return RemoteSourceInputKind.EMPTY
@@ -15,6 +15,7 @@ internal fun remoteSourceInputKind(input: String): RemoteSourceInputKind {
     return when (parsed.provider) {
         PatchProvider.GITHUB -> RemoteSourceInputKind.GITHUB
         PatchProvider.GITLAB -> RemoteSourceInputKind.GITLAB
+        PatchProvider.CODEBERG -> RemoteSourceInputKind.CODEBERG
         PatchProvider.GITHUB_PR -> RemoteSourceInputKind.GITHUB_PR
     }
 }

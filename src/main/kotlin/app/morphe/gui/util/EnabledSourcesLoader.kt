@@ -228,7 +228,8 @@ object EnabledSourcesLoader {
             PatchSourceType.LOCAL -> PatchResolver.resolveLocal(source.filePath, excludedMppPatterns)
             PatchSourceType.DEFAULT,
             PatchSourceType.GITHUB,
-            PatchSourceType.GITLAB -> {
+            PatchSourceType.GITLAB,
+            PatchSourceType.CODEBERG -> {
                 if (repo == null) {
                     PatchResolver.ResolutionResult(error = PatchResolver.Error.NoRepository(source.name))
                 } else if (pref?.mode == FollowMode.PINNED && pref.pinnedTag.isNullOrBlank()) {

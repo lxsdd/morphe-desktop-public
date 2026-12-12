@@ -46,6 +46,7 @@ object PatchCache {
         return when (provider) {
             PatchProvider.GITHUB -> repoPath // Legacy GitHub pins require stability.
             PatchProvider.GITLAB -> "@gitlab@$encoded"
+            PatchProvider.CODEBERG -> "@codeberg@$encoded"
             PatchProvider.GITHUB_PR -> {
                 require(!prNumber.isNullOrBlank() && prNumber.all(Char::isDigit)) {
                     "A GitHub PR cache identity requires a numeric PR number"

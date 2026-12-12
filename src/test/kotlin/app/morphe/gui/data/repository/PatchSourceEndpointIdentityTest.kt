@@ -27,6 +27,13 @@ class PatchSourceEndpointIdentityTest {
         assertNull(factory.parse("https://user@github.com/owner/repo"))
         assertNull(factory.parse("https://github.com/owner/%2e%2e"))
         assertNull(factory.parse("https://github.com:443/owner/repo"))
+        assertNull(factory.parse("https://codeberg.org.evil.invalid/owner/repo"))
+        assertNull(factory.parse("https://evil.invalid/codeberg.org/owner/repo"))
+        assertNull(factory.parse("http://codeberg.org/owner/repo"))
+        assertNull(factory.parse("https://user@codeberg.org/owner/repo"))
+        assertNull(factory.parse("https://codeberg.org:443/owner/repo"))
+        assertNull(factory.parse("https://codeberg.org/owner/%2e%2e"))
+        assertNull(factory.parse("https://codeberg.org/owner/repo/src/branch/main"))
     }
 
     @Test
@@ -54,6 +61,14 @@ class PatchSourceEndpointIdentityTest {
         assertEquals("v1.2.5", RemotePatchSourceFactory.parse(
             "https://gitlab.com/owner/repo/-/releases/v1.2.5"
         )?.pinnedTag)
+        val codeberg = assertNotNull(RemotePatchSourceFactory.parse("https://codeberg.org/owner/repo"))
+        assertEquals(PatchProvider.CODEBERG, codeberg.provider)
+        assertEquals("owner/repo", codeberg.repoPath)
+        assertEquals("https://codeberg.org/owner/repo", codeberg.canonicalUrl)
+        assertEquals(PatchProvider.CODEBERG, RemotePatchSourceFactory.parse("codeberg.org/owner/repo")?.provider)
+        assertEquals("v1.2.6", RemotePatchSourceFactory.parse(
+            "https://codeberg.org/owner/repo/releases/tag/v1.2.6"
+        )?.pinnedTag)
     }
 
     @Test
@@ -67,6 +82,10 @@ class PatchSourceEndpointIdentityTest {
                 "https://evil.invalid/github.com/MorpheApp/morphe-patches")))
             assertNull(manager.getRepositoryForSource(source("provider", PatchSourceType.GITLAB,
                 "https://github.com/owner/repo")))
+            assertNull(manager.getRepositoryForSource(source("codeberg-provider-mismatch", PatchSourceType.CODEBERG,
+                "https://github.com/owner/repo")))
+            assertNull(manager.getRepositoryForSource(source("github-provider-mismatch", PatchSourceType.GITHUB,
+                "https://codeberg.org/owner/repo")))
             assertNull(manager.getRepositoryForSource(DEFAULT_PATCH_SOURCE.copy(
                 url = "https://github.com/owner/other"
             )))
@@ -79,6 +98,10 @@ class PatchSourceEndpointIdentityTest {
             assertEquals("owner/repo",
                 manager.getRepositoryForSource(source("gitlab", PatchSourceType.GITLAB,
                     "https://gitlab.com/owner/repo"))?.repoPath)
+            val codebergRepo = assertNotNull(manager.getRepositoryForSource(
+                source("codeberg", PatchSourceType.CODEBERG, "https://codeberg.org/owner/repo")))
+            assertEquals("owner/repo", codebergRepo.repoPath)
+            assertEquals(PatchProvider.CODEBERG, codebergRepo.remoteSource.provider)
             assertEquals("owner/repo",
                 manager.getRepositoryForSource(source("pr", PatchSourceType.GITHUB,
                     "https://github.com/owner/repo/pull/42"))?.repoPath)

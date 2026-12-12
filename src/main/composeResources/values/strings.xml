@@ -605,6 +605,7 @@
     <string name="patch_source_dialog_type_github_repo">GitHub Repository</string>
     <string name="patch_source_dialog_type_github_pr">GitHub Pull Request</string>
     <string name="patch_source_dialog_type_gitlab_repo">GitLab Repository</string>
+    <string name="patch_source_dialog_type_codeberg_repo">Codeberg repository</string>
     <string name="patch_source_dialog_mpp_or_folder_label">.mpp file or folder</string>
     <string name="patch_source_dialog_mpp_label">.mpp file</string>
     <string name="patch_source_dialog_path_placeholder_dev">Path to .mpp or folder</string>
@@ -1332,6 +1333,7 @@
     <string name="custom_source_filter_empty">No patch sources match the current search or filter.</string>
     <string name="custom_source_url_github_format">GitHub repository format recognized</string>
     <string name="custom_source_url_gitlab_format">GitLab repository format recognized</string>
+    <string name="custom_source_url_codeberg_format">Codeberg repository format recognized; signing key is checked separately</string>
     <string name="custom_source_url_pr_format">GitHub pull-request source format recognized</string>
     <string name="custom_source_url_format_not_verified">URL format only: the source, patch bundle and signing key have not been verified.</string>
     <string name="custom_source_url_changed_signer_warning">Source address changed. Verify the source signing key again before use; no new signature is automatically trusted.</string>

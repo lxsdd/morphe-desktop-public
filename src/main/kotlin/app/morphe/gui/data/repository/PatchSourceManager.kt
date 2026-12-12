@@ -151,6 +151,9 @@ class PatchSourceManager(
             PatchSourceType.GITLAB -> parsed?.takeIf {
                 it.provider == PatchProvider.GITLAB
             }?.instantiate(httpClient)
+            PatchSourceType.CODEBERG -> parsed?.takeIf {
+                it.provider == PatchProvider.CODEBERG
+            }?.instantiate(httpClient)
             PatchSourceType.LOCAL -> null
         }
         if (remote == null) {

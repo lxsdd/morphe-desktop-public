@@ -90,6 +90,23 @@ class BuildFormFactorContractTest(unittest.TestCase):
         self.assertNotIn("artifactFiles.from(bootstrapDependencies)\n", gradle)
         self.assertNotIn("actions/upload-artifact", Path(".github/workflows/build_pull_request.yml").read_text())
 
+    def test_material_113_sliders_keep_controlled_value_and_snapping(self):
+        slider = read("gui/ui/components/MorpheSliderOptions.kt")
+        for marker in (
+            "SliderState(value.coerceIn(min, max), steps, min..max)",
+            "state.value = value.coerceIn(min, max)",
+            "Slider(\n            state = state,",
+            "RangeSliderState(safeRange.start, safeRange.endInclusive, steps, min..max)",
+            "state.startValue = safeRange.start",
+            "state.endValue = safeRange.endInclusive",
+            "RangeSlider(\n            state = state,",
+            "onValueChange(snapToStep(newVal, min, max, step))",
+            "onValueChange(adjustedStart..adjustedEnd)",
+        ):
+            self.assertIn(marker, slider)
+        self.assertNotIn("Slider(\n            value =", slider)
+        self.assertNotIn("RangeSlider(\n            value =", slider)
+
     def test_quick_history_is_persisted_before_success_navigation(self):
         quick = read("gui/ui/screens/quick/QuickPatchViewModel.kt")
         callback = quick.split("patchResult.fold(", 1)[1].split(

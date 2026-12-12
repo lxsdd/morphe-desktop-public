@@ -583,6 +583,7 @@
     <string name="patch_source_dialog_type_github_repo">GitHub-Repository</string>
     <string name="patch_source_dialog_type_github_pr">GitHub-Pull-Request</string>
     <string name="patch_source_dialog_type_gitlab_repo">GitLab-Repository</string>
+    <string name="patch_source_dialog_type_codeberg_repo">Codeberg-Repository</string>
     <string name="patch_source_dialog_mpp_or_folder_label">.mpp-Datei oder Ordner</string>
     <string name="patch_source_dialog_mpp_label">.mpp-Datei</string>
     <string name="patch_source_dialog_path_placeholder_dev">Pfad zur .mpp-Datei oder zum Ordner</string>
@@ -1154,6 +1155,7 @@
     <string name="custom_source_filter_empty">Keine Patchquelle entspricht der aktuellen Suche oder Auswahl.</string>
     <string name="custom_source_url_github_format">GitHub-Repositoryformat erkannt</string>
     <string name="custom_source_url_gitlab_format">GitLab-Repositoryformat erkannt</string>
+    <string name="custom_source_url_codeberg_format">Codeberg-Repositoryformat erkannt; Signaturschlüssel wird separat geprüft</string>
     <string name="custom_source_url_pr_format">GitHub-PR-Quellenformat erkannt</string>
     <string name="custom_source_url_format_not_verified">Nur das URL-Format erkannt: Quelle, Patchdatei und Signaturschlüssel sind noch nicht verifiziert.</string>
     <string name="custom_source_url_changed_signer_warning">Die Quellenadresse wurde geändert. Vor der Verwendung muss der Signaturschlüssel dieser Quelle erneut geprüft werden; eine neue Signatur wird nicht automatisch vertraut.</string>

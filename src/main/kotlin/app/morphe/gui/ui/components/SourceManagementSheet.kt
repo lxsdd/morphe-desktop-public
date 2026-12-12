@@ -622,7 +622,8 @@ private fun SourceRow(
                     MorpheBadge(
                         text = when (source.type) {
                             PatchSourceType.DEFAULT -> stringResource(Res.string.source_sheet_type_preinstalled)
-                            PatchSourceType.GITHUB, PatchSourceType.GITLAB -> stringResource(Res.string.source_sheet_remote_label)
+                            PatchSourceType.GITHUB, PatchSourceType.GITLAB, PatchSourceType.CODEBERG ->
+                                stringResource(Res.string.source_sheet_remote_label)
                             PatchSourceType.LOCAL -> stringResource(Res.string.version_label_local)
                         },
                         tone = MorpheBadgeTone.Neutral,
@@ -637,6 +638,7 @@ private fun SourceRow(
                         PatchSourceType.DEFAULT -> source.url?.removePrefix("https://github.com/") ?: builtinLabel
                         PatchSourceType.GITHUB -> source.url?.removePrefix("https://github.com/") ?: githubLabel
                         PatchSourceType.GITLAB -> source.url?.removePrefix("https://gitlab.com/") ?: gitlabLabel
+                        PatchSourceType.CODEBERG -> source.url?.removePrefix("https://codeberg.org/") ?: "Codeberg"
                         PatchSourceType.LOCAL -> source.filePath?.let { File(it).name } ?: localFileLabel
                     },
                     style = MorpheTheme.typography.bodySmall,

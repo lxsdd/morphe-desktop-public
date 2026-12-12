@@ -42,7 +42,8 @@ object RemotePatchSourceFactory {
         }
 
         val uriInput = if (normalized.startsWith("github.com/") ||
-            normalized.startsWith("gitlab.com/")
+            normalized.startsWith("gitlab.com/") ||
+            normalized.startsWith("codeberg.org/")
         ) "https://$normalized" else normalized
         val uri = runCatching { java.net.URI(uriInput) }.getOrNull() ?: return null
         val host = uri.host?.lowercase() ?: return null
@@ -54,6 +55,7 @@ object RemotePatchSourceFactory {
         // Refuse lookalike domains and nested github.com / add-source strings.
         val isGithub = host == "github.com" || host == "www.github.com"
         val isGitlab = host == "gitlab.com" || host == "www.gitlab.com"
+        val isCodeberg = host == "codeberg.org" || host == "www.codeberg.org"
         if (host == "morphe.software") {
             if (uri.path != "/add-source") return null
             val query = uri.rawQuery ?: return null
@@ -65,7 +67,7 @@ object RemotePatchSourceFactory {
             }
             return null
         }
-        if (!isGithub && !isGitlab) return null
+        if (!isGithub && !isGitlab && !isCodeberg) return null
         val parts = uri.rawPath?.trim('/')?.split('/') ?: return null
         if (parts.size < 2) return null
         val path = "${parts[0]}/${parts[1]}"
@@ -76,9 +78,19 @@ object RemotePatchSourceFactory {
             return buildParsed(path, PatchProvider.GITHUB_PR)?.copy(prNumber = parts[3])
         }
 
-        val provider = if (isGithub) PatchProvider.GITHUB else PatchProvider.GITLAB
+        // New providers must not accept misleading arbitrary nested paths.
+        // Codeberg repository URLs or explicit release-tag pages are supported.
+        if (isCodeberg &&
+            parts.size != 2 &&
+            !(parts.size == 5 && parts[2] == "releases" && parts[3] == "tag")
+        ) return null
+        val provider = when {
+            isGithub -> PatchProvider.GITHUB
+            isCodeberg -> PatchProvider.CODEBERG
+            else -> PatchProvider.GITLAB
+        }
         val parsed = buildParsed(path, provider) ?: return null
-        val releaseTag = if (isGithub && parts.size >= 5 &&
+        val releaseTag = if ((isGithub || isCodeberg) && parts.size >= 5 &&
             parts[2] in listOf("release", "releases") && parts[3] == "tag"
         ) parts[4] else if (isGitlab && parts.size >= 5 &&
             parts[2] == "-" && parts[3] == "releases"
@@ -124,6 +136,7 @@ object RemotePatchSourceFactory {
             get() = when (provider) {
                 PatchProvider.GITHUB -> "https://github.com/$repoPath"
                 PatchProvider.GITLAB -> "https://gitlab.com/$repoPath"
+                PatchProvider.CODEBERG -> "https://codeberg.org/$repoPath"
                 PatchProvider.GITHUB_PR -> "https://github.com/$repoPath/pull/$prNumber"
             }
 
@@ -132,6 +145,7 @@ object RemotePatchSourceFactory {
             return when (provider) {
                 PatchProvider.GITHUB -> GitHubPatchSource(service, repoPath)
                 PatchProvider.GITLAB -> GitLabPatchSource(service, repoPath)
+                PatchProvider.CODEBERG -> CodebergPatchSource(service, repoPath)
                 PatchProvider.GITHUB_PR -> {
                     val parts = repoPath.split('/')
                     val owner = parts.getOrNull(0) ?: ""

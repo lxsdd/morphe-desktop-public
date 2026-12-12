@@ -84,6 +84,7 @@ object PatchSourceNaming {
                 val repoMatch = sources.firstOrNull { s ->
                     val repo = s.url?.removePrefix("https://github.com/")
                         ?.removePrefix("https://gitlab.com/")
+                        ?.removePrefix("https://codeberg.org/")
                         ?.trimEnd('/')
                     repo != null && parentName.equals(repo.replace("/", "-"), ignoreCase = true)
                 }
