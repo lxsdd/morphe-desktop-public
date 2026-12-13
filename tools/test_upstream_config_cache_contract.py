@@ -282,6 +282,8 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         sheet = Path("src/main/kotlin/app/morphe/gui/ui/components/SourceManagementSheet.kt").read_text(encoding="utf-8")
         self.assertIn("(cause as? HttpService.HttpException)?.status?.value?.takeIf { it == 403 || it == 404 }", resolver)
         self.assertEqual(resolver.count("sourceHttpStatus = sourceAccessStatus(cause),"), 3)
+        self.assertIn("Error.ReleaseFetchFailed(message, sourceAccessStatus(cause))", resolver)
+        self.assertNotIn("sourceHttpStatus(cause)", resolver)
         for key in ("repository_forbidden", "repository_not_found", "repository_forbidden_cache", "repository_not_found_cache"):
             self.assertIn("Res.string.source_error_" + key, loader)
             for locale in ("values", "values-de-rDE"):

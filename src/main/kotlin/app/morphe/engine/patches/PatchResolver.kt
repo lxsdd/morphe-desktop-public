@@ -322,7 +322,7 @@ object PatchResolver {
         } else {
             val message = cause?.message?.takeIf { it.isNotBlank() }
                 ?: "Failed to fetch releases for ${repo.repoPath}"
-            ResolutionResult(error = Error.ReleaseFetchFailed(message, sourceHttpStatus(cause)))
+            ResolutionResult(error = Error.ReleaseFetchFailed(message, sourceAccessStatus(cause)))
         }
     }
 
