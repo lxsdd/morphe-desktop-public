@@ -7,6 +7,8 @@ package app.morphe.engine.patches
 
 import app.morphe.engine.model.Release
 import app.morphe.engine.model.ReleaseAsset
+import app.morphe.engine.network.HttpService
+import io.ktor.http.HttpStatusCode
 import app.morphe.patcher.patch.PatchBundleSignature
 import java.io.File
 import java.nio.file.Files
@@ -51,9 +53,11 @@ class PatchBundleSigningTest {
     ) : RemotePatchSource {
         override val provider: PatchProvider = PatchProvider.GITHUB
         var releases: List<Release> = emptyList()
+        var releaseError: Throwable? = null
         var downloadCount = 0
             private set
-        override suspend fun listReleases(): Result<List<Release>> = Result.success(releases)
+        override suspend fun listReleases(): Result<List<Release>> =
+            releaseError?.let { Result.failure(it) } ?: Result.success(releases)
         override suspend fun fetchLatestFromManifest(prerelease: Boolean): Result<Release> =
             Result.failure(UnsupportedOperationException())
 
@@ -421,6 +425,76 @@ class PatchBundleSigningTest {
         assertNull(pinned.patchFile)
         assertTrue(assertIs<PatchResolver.Error.OfflineCacheUnverified>(pinned.error).missingSigningKey)
         assertTrue(cached.exists())
+    }
+
+    @Test
+    fun `403 and 404 release errors preserve missing signer rejection for automatic and pinned sources`() = runBlocking {
+        val old = createBundle("unavailable-unsigned-cache", 41)
+        val (release, remote) = releaseWithAsset("v8.3.5", "unavailable.mpp", old)
+        val cached = PatchRepository(remote).downloadPatches(release).getOrThrow()
+        for (status in listOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound)) {
+            remote.releaseError = HttpService.HttpException(status)
+            val repo = PatchRepository(remote)
+            for (pinnedTag in listOf(null, release.tagName)) {
+                val result = PatchResolver.resolveRemote(
+                    repo, usePreRelease = false, pinnedTag = pinnedTag,
+                    strictPin = pinnedTag != null, forceRefresh = true,
+                )
+                assertNull(result.patchFile)
+                val error = assertIs<PatchResolver.Error.OfflineCacheUnverified>(result.error)
+                assertTrue(error.missingSigningKey)
+                assertEquals(status.value, error.sourceHttpStatus)
+                assertNull(repo.readSigningKey())
+                assertContentEquals(old.readBytes(), cached.readBytes())
+            }
+        }
+        assertEquals(1, remote.downloadCount)
+    }
+
+    @Test
+    fun `unavailable source without cache reports actual access status even with strict pin`() = runBlocking {
+        val remote = MockRemoteSource(repoPath)
+        for (status in listOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound)) {
+            remote.releaseError = HttpService.HttpException(status)
+            val repo = PatchRepository(remote)
+            for (pinnedTag in listOf(null, "v8.3.5")) {
+                val result = PatchResolver.resolveRemote(
+                    repo, usePreRelease = false, pinnedTag = pinnedTag,
+                    strictPin = pinnedTag != null, forceRefresh = true,
+                )
+                assertNull(result.patchFile)
+                assertEquals(status.value, assertIs<PatchResolver.Error.ReleaseFetchFailed>(result.error).sourceHttpStatus)
+            }
+        }
+        assertEquals(0, remote.downloadCount)
+    }
+
+    @Test
+    fun `transient failure does not masquerade as unavailable repository`() = runBlocking {
+        val remote = MockRemoteSource(repoPath)
+        for (status in listOf(HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable)) {
+            remote.releaseError = HttpService.HttpException(status)
+            val result = PatchResolver.resolveRemote(PatchRepository(remote), usePreRelease = false, forceRefresh = true)
+            assertNull(result.patchFile)
+            assertNull(assertIs<PatchResolver.Error.ReleaseFetchFailed>(result.error).sourceHttpStatus)
+        }
+    }
+
+    @Test
+    fun `access errors retain verified offline fallback and existing signer pin`() = runBlocking {
+        val signed = createBundle("unavailable-signed-cache", 42, KEY)
+        val (release, remote) = releaseWithAsset("v8.3.6", "signed-fallback.mpp", signed)
+        val cached = PatchRepository(remote).downloadPatches(release).getOrThrow()
+        for (status in listOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound)) {
+            remote.releaseError = HttpService.HttpException(status)
+            val repo = PatchRepository(remote)
+            val result = PatchResolver.resolveRemote(repo, usePreRelease = false, forceRefresh = true)
+            assertEquals(cached, result.patchFile)
+            assertTrue(result.isOffline)
+            assertNull(result.error)
+            assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        }
+        assertEquals(1, remote.downloadCount)
     }
 
     @Test

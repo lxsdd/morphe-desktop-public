@@ -514,6 +514,10 @@
     <string name="source_error_no_repository">Für die Quelle ist kein Repository konfiguriert</string>
     <string name="source_error_pinned_no_version">Für diese festgelegte Patchquelle wurde keine Version ausgewählt. Wähle die genaue Version aus; es wird nicht automatisch eine andere verwendet.</string>
     <string name="source_error_fetch_releases">Releases konnten nicht abgerufen werden</string>
+    <string name="source_error_repository_forbidden">Der Zugriff auf die Quelle ist verweigert oder eingeschränkt (HTTP 403). Prüfe den Originalanbieter und seinen Zugriffsstatus.</string>
+    <string name="source_error_repository_not_found">Quelle nicht gefunden oder nicht zugänglich (HTTP 404). Prüfe die ursprüngliche Repository-Adresse.</string>
+    <string name="source_error_repository_forbidden_cache">Der Zugriff auf die Quelle ist verweigert oder eingeschränkt (HTTP 403). Der Cache hat keinen bestätigten Signaturschlüssel und kann nicht geladen werden.</string>
+    <string name="source_error_repository_not_found_cache">Quelle nicht gefunden oder nicht zugänglich (HTTP 404). Der Cache hat keinen bestätigten Signaturschlüssel und kann nicht geladen werden.</string>
     <string name="source_error_cache_no_signing_key">Für den Offline-Cache fehlt ein bestätigter Signaturschlüssel. Stelle die Internetverbindung her und aktualisiere diese Quelle. Ungeprüfte zwischengespeicherte Patches werden nicht geladen.</string>
     <string name="source_error_failed_to_load">Laden fehlgeschlagen</string>
     <string name="source_error_github_pat_required">Zum Herunterladen von Pull-Request-Quellen ist ein GitHub-PAT erforderlich.</string>

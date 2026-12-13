@@ -289,14 +289,24 @@ object EnabledSourcesLoader {
             is PatchResolver.Error.NoRepository -> Res.string.source_error_no_repository to emptyList()
             is PatchResolver.Error.GitHubPatRequired -> Res.string.source_error_github_pat_required to emptyList()
             is PatchResolver.Error.PrNoArtifact -> Res.string.source_error_pr_no_artifact to emptyList()
-            is PatchResolver.Error.ReleaseFetchFailed -> Res.string.source_error_fetch_releases to emptyList()
+            is PatchResolver.Error.ReleaseFetchFailed -> when (err.sourceHttpStatus) {
+                403 -> Res.string.source_error_repository_forbidden to emptyList()
+                404 -> Res.string.source_error_repository_not_found to emptyList()
+                else -> Res.string.source_error_fetch_releases to emptyList()
+            }
             is PatchResolver.Error.SignerChanged -> Res.string.sources_signing_key_changed_named to listOf(source.name)
             PatchResolver.Error.PinnedTagMissing -> Res.string.source_error_pinned_no_version to emptyList()
             is PatchResolver.Error.PinnedTagNotFound,
             is PatchResolver.Error.LegacyTrustReviewRequired,
             is PatchResolver.Error.DownloadFailed -> null to emptyList()
             is PatchResolver.Error.OfflineCacheUnverified ->
-                (if (err.missingSigningKey) Res.string.source_error_cache_no_signing_key else null) to emptyList()
+                (if (err.missingSigningKey) {
+                    when (err.sourceHttpStatus) {
+                        403 -> Res.string.source_error_repository_forbidden_cache
+                        404 -> Res.string.source_error_repository_not_found_cache
+                        else -> Res.string.source_error_cache_no_signing_key
+                    }
+                } else null) to emptyList()
         }
 
         return ResolvedSource(

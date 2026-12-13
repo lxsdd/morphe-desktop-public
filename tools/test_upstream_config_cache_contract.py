@@ -276,6 +276,22 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
             versions.count("if (releaseLoadEpoch.get() != loadEpoch) return@launch"), 4
         )
 
+    def test_source_access_errors_and_complete_error_text(self):
+        resolver = Path("src/main/kotlin/app/morphe/engine/patches/PatchResolver.kt").read_text(encoding="utf-8")
+        loader = Path("src/main/kotlin/app/morphe/gui/util/EnabledSourcesLoader.kt").read_text(encoding="utf-8")
+        sheet = Path("src/main/kotlin/app/morphe/gui/ui/components/SourceManagementSheet.kt").read_text(encoding="utf-8")
+        self.assertIn("(cause as? HttpService.HttpException)?.status?.value?.takeIf { it == 403 || it == 404 }", resolver)
+        self.assertEqual(resolver.count("sourceHttpStatus = sourceAccessStatus(cause),"), 3)
+        for key in ("repository_forbidden", "repository_not_found", "repository_forbidden_cache", "repository_not_found_cache"):
+            self.assertIn("Res.string.source_error_" + key, loader)
+            for locale in ("values", "values-de-rDE"):
+                strings = Path("src/main/composeResources", locale, "strings.xml").read_text(encoding="utf-8")
+                self.assertIn('name="source_error_' + key + '"', strings)
+        error_text = sheet.split("text = error,", 1)[1].split(")", 2)[0]
+        self.assertNotIn("maxLines", error_text)
+        self.assertNotIn("TextOverflow.Ellipsis", error_text)
+        self.assertIn("Modifier.fillMaxWidth()", sheet.split("text = error,", 1)[1].split("softWrap = true,", 1)[0])
+
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional
         # and CI-validated 2.7 API migration. Fail closed on partial upgrades.

@@ -775,8 +775,8 @@ private fun SourceRow(
                         text = error,
                         style = MorpheTheme.typography.labelSmall,
                         color = colors.danger,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                        softWrap = true,
                     )
                 }
             }

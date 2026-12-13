@@ -7,6 +7,7 @@ package app.morphe.engine.patches
 
 import app.morphe.engine.GitHubPatMissingException
 import app.morphe.engine.model.Release
+import app.morphe.engine.network.HttpService
 import app.morphe.engine.network.sharedHttpClient
 import app.morphe.engine.util.Logger
 import app.morphe.engine.util.normalizeVersion
@@ -30,12 +31,16 @@ object PatchResolver {
         data class PrNoArtifact(override val message: String) : Error(message)
         data class PinnedTagNotFound(val tag: String, val repoPath: String) : Error("Version $tag not found in $repoPath")
         data object PinnedTagMissing : Error("Pinned patch source has no version selected")
-        data class ReleaseFetchFailed(override val message: String = "Failed to fetch releases") : Error(message)
+        data class ReleaseFetchFailed(
+            override val message: String = "Failed to fetch releases",
+            val sourceHttpStatus: Int? = null,
+        ) : Error(message)
         data class DownloadFailed(override val message: String) : Error(message)
         data class LegacyTrustReviewRequired(override val message: String) : Error(message)
         data class OfflineCacheUnverified(
             override val message: String,
             val missingSigningKey: Boolean = false,
+            val sourceHttpStatus: Int? = null,
         ) : Error(message)
         data class SignerChanged(
             val signer: String?,
@@ -238,6 +243,11 @@ object PatchResolver {
         return resolvedFile
     }
 
+    // Only classify an actual release request failure, not a missing CDN manifest.
+    // 403 may also be an access or rate restriction; 404 does not prove deletion.
+    private fun sourceAccessStatus(cause: Throwable?): Int? =
+        (cause as? HttpService.HttpException)?.status?.value?.takeIf { it == 403 || it == 404 }
+
     private fun offlinePinnedOrFallback(
         repo: PatchRepository,
         pinnedTag: String,
@@ -258,6 +268,7 @@ object PatchResolver {
                     verification.exceptionOrNull()?.message
                         ?: "Offline patch bundle failed signer validation",
                     missingSigningKey = verification.exceptionOrNull() is PatchRepository.MissingCachedSignerException,
+                    sourceHttpStatus = sourceAccessStatus(cause),
                 ))
             }
             val isPrSource = repo.remoteSource is PullRequestPatchSource
@@ -269,7 +280,12 @@ object PatchResolver {
                 isOffline = true,
             )
         }
-        return if (strictPin) {
+        return if (strictPin && sourceAccessStatus(cause) != null) {
+            ResolutionResult(error = Error.ReleaseFetchFailed(
+                "Source releases are not accessible (HTTP ${sourceAccessStatus(cause)})",
+                sourceHttpStatus = sourceAccessStatus(cause),
+            ))
+        } else if (strictPin) {
             ResolutionResult(error = Error.PinnedTagNotFound(pinnedTag, repo.repoPath))
         } else {
             offlineOrError(repo, cause)
@@ -292,6 +308,7 @@ object PatchResolver {
                     verification.exceptionOrNull()?.message
                         ?: "Offline patch bundle failed signer validation",
                     missingSigningKey = verification.exceptionOrNull() is PatchRepository.MissingCachedSignerException,
+                    sourceHttpStatus = sourceAccessStatus(cause),
                 ))
             }
             val isPrSource = prSource != null
@@ -305,7 +322,7 @@ object PatchResolver {
         } else {
             val message = cause?.message?.takeIf { it.isNotBlank() }
                 ?: "Failed to fetch releases for ${repo.repoPath}"
-            ResolutionResult(error = Error.ReleaseFetchFailed(message))
+            ResolutionResult(error = Error.ReleaseFetchFailed(message, sourceHttpStatus(cause)))
         }
     }
 
