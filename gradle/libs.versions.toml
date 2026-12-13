@@ -6,7 +6,7 @@ kotlin = "2.5.0"
 # CLI
 picocli = "4.7.7"
 arsclib = "e016e76dcc"
-morphe-patcher = "2.9.1-dev.5"
+morphe-patcher = "2.9.1-dev.8"
 morphe-library = "1.4.0"
 apksig = "9.1.1"
 

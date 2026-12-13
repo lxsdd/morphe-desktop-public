@@ -8,6 +8,8 @@ package app.morphe.engine.patches
 import app.morphe.engine.model.Release
 import app.morphe.engine.model.ReleaseAsset
 import app.morphe.engine.network.HttpService
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.http.HttpStatusCode
 import app.morphe.patcher.patch.PatchBundleSignature
 import java.io.File
@@ -15,6 +17,7 @@ import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 
 class PatchBundleSigningTest {
@@ -95,6 +98,23 @@ class PatchBundleSigningTest {
         )
         val remote = MockRemoteSource(targetRepoPath, mutableMapOf(assetName to file))
         return release to remote
+    }
+
+    @Test
+    fun `cancelled PR release and manifest lookup propagate without a network request`() = runBlocking {
+        val client = HttpClient(OkHttp)
+        try {
+            var requests = 0
+            val remote = PullRequestPatchSource(HttpService(client), "test-owner", "test-repo", "1") {
+                requests++
+                throw CancellationException("Synthetic cancelled lookup")
+            }
+            assertFailsWith<CancellationException> { remote.listReleases() }
+            assertFailsWith<CancellationException> { remote.fetchLatestFromManifest(false) }
+            assertEquals(2, requests)
+        } finally {
+            client.close()
+        }
     }
 
     @Test

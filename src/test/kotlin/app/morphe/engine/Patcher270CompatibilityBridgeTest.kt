@@ -37,8 +37,8 @@ class Patcher270CompatibilityBridgeTest {
     }
 
     @Test
-    fun `native patcher manifest and existing compatibility gate agree for 291 dev 5`() {
-        assertEquals("2.9.1-dev.5", PatcherCompatibility.currentPatcherVersion)
+    fun `native patcher manifest and existing compatibility gate agree for 291 dev 8`() {
+        assertEquals("2.9.1-dev.8", PatcherCompatibility.currentPatcherVersion)
         val mpp = bundle("same-or-older.mpp", "2.9.0")
         val parsed = assertNotNull(PatchBundleManifest.of(mpp))
         assertEquals("2.9.0", parsed.patcherVersion)
@@ -54,17 +54,18 @@ class Patcher270CompatibilityBridgeTest {
         assertTrue(parsed.requiresNewerPatcher("2.9.0"))
         val message = assertNotNull(PatcherCompatibility.incompatibilityMessage(mpp))
         assertTrue(message.contains("3.0.0"))
-        assertTrue(message.contains("2.9.1-dev.5"))
+        assertTrue(message.contains("2.9.1-dev.8"))
     }
 
     @Test
     fun `newer prerelease and final engine requirements are not accepted by this preview`() {
-        val current = "2.9.1-dev.5"
+        val current = "2.9.1-dev.8"
         assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.0", current))
         assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.1-dev.5", current))
-        assertTrue(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.1-dev.6", current))
+        assertFalse(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.1-dev.8", current))
+        assertTrue(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.1-dev.9", current))
         assertTrue(PatcherCompatibility.isIncompatiblePatcherVersion("2.9.1", current))
-        for (requirement in listOf("2.9.1-dev.6", "2.9.1")) {
+        for (requirement in listOf("2.9.1-dev.9", "2.9.1")) {
             val mpp = bundle("requires-$requirement.mpp", requirement)
             assertNotNull(PatcherCompatibility.incompatibilityMessage(mpp))
         }

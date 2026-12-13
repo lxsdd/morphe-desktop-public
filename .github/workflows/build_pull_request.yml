@@ -66,16 +66,61 @@ jobs:
         with:
           distribution: jetbrains
           java-version: '21'
-      - name: Verify pinned official and legacy MPP runtime fixtures
+      # Cache only the three public official GPL-3.0 MPP test fixtures; no APKs, keys or owner data.
+      # Fixed exact key, no prefix restore. Every file is hashed again on every run.
+      - name: Restore exact official MPP fixture cache
+        id: official-mpp-cache
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/official-patches-2.1.0.mpp
+            ${{ runner.temp }}/official23-patches-2.3.0.mpp
+            ${{ runner.temp }}/official-patches-2.6.0-dev.13.mpp
+          key: morphe-official-mpp-v1-114eafa139ea3018f35a-e9add83341dca919f32d-ccfff99ef29ddf5f0778
+      - name: Verify pinned official MPP runtime fixtures
         if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
           official="$RUNNER_TEMP/official-patches-2.1.0.mpp"
-          curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.1.0/patches-2.1.0.mpp' -o "$official"
+          test ! -L "$official"
+          if [[ ! -f "$official" ]]; then
+              curl -fL --retry 2 --connect-timeout 20 \
+                'https://github.com/MorpheApp/morphe-patches/releases/download/v2.1.0/patches-2.1.0.mpp' -o "$official"
+          fi
           echo "114eafa139ea3018f35af3498e8e67fe7850d4dd22a6065a02e891699dcc5e96  $official" | sha256sum -c -
           echo "MORPHE_OFFICIAL_PATCHES_TEST_FILE=$official" >> "$GITHUB_ENV"
+          official23="$RUNNER_TEMP/official23-patches-2.3.0.mpp"
+          test ! -L "$official23"
+          if [[ ! -f "$official23" ]]; then
+              curl -fL --retry 2 --connect-timeout 20 \
+                'https://github.com/MorpheApp/morphe-patches/releases/download/v2.5.0/patches-2.5.0.mpp' -o "$official23"
+          fi
+          echo "e9add83341dca919f32dc565a52aadbec3abd55cea47745bdc0f7e84a49a0412  $official23" | sha256sum -c -
+          echo "MORPHE_OFFICIAL_LATEST_PATCHES_TEST_FILE=$official23" >> "$GITHUB_ENV"
+          experimental="$RUNNER_TEMP/official-patches-2.6.0-dev.13.mpp"
+          test ! -L "$experimental"
+          if [[ ! -f "$experimental" ]]; then
+              curl -fL --retry 2 --connect-timeout 20 \
+                'https://github.com/MorpheApp/morphe-patches/releases/download/v2.6.0-dev.13/patches-2.6.0-dev.13.mpp' -o "$experimental"
+          fi
+          echo "ccfff99ef29ddf5f07782a80c0ff8bb11865a43c261d94c9735bf93c0225d6e5  $experimental" | sha256sum -c -
+          echo "MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE=$experimental" >> "$GITHUB_ENV"
+      - name: Save verified official MPP fixture cache
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.official-mpp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/official-patches-2.1.0.mpp
+            ${{ runner.temp }}/official23-patches-2.3.0.mpp
+            ${{ runner.temp }}/official-patches-2.6.0-dev.13.mpp
+          key: morphe-official-mpp-v1-114eafa139ea3018f35a-e9add83341dca919f32d-ccfff99ef29ddf5f0778
+      - name: Verify pinned community and legacy MPP runtime fixtures
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
           amazon="$RUNNER_TEMP/legacy-amazon-patches-1.23.1.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
             'https://github.com/rushiranpise/morphe-patches/releases/download/v1.23.1/patches-1.23.1.mpp' -o "$amazon"
@@ -85,18 +130,6 @@ jobs:
           # repository was removed. Do not bypass the dead source or substitute
           # unaudited bytes. Its optional local smoke path remains available.
           # Additional remote release fixtures: exact SHA-256 bound, read-only.
-          official23="$RUNNER_TEMP/official23-patches-2.3.0.mpp"
-          curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.5.0/patches-2.5.0.mpp' -o "$official23"
-          echo "e9add83341dca919f32dc565a52aadbec3abd55cea47745bdc0f7e84a49a0412  $official23" | sha256sum -c -
-          echo "MORPHE_OFFICIAL_LATEST_PATCHES_TEST_FILE=$official23" >> "$GITHUB_ENV"
-          # SHA-256 pinned official experimental bundle probes current official patch metadata and compatibility.
-          # Fixture digest from official v2.6.0-dev.13 release asset; read-only, NOT a user app-update.
-          experimental="$RUNNER_TEMP/official-patches-2.6.0-dev.13.mpp"
-          curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.6.0-dev.13/patches-2.6.0-dev.13.mpp' -o "$experimental"
-          echo "ccfff99ef29ddf5f07782a80c0ff8bb11865a43c261d94c9735bf93c0225d6e5  $experimental" | sha256sum -c -
-          echo "MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE=$experimental" >> "$GITHUB_ENV"
           piko="$RUNNER_TEMP/piko-patches-3.11.1.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
             'https://github.com/crimera/piko/releases/download/v3.12.0/patches-3.12.0.mpp' -o "$piko"

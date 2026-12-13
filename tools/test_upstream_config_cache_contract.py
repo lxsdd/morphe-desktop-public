@@ -294,10 +294,17 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         self.assertNotIn("TextOverflow.Ellipsis", error_text)
         self.assertIn("Modifier.fillMaxWidth()", sheet.split("text = error,", 1)[1].split("softWrap = true,", 1)[0])
 
+    def test_remote_provider_cancellation_is_not_reported_as_fetch_failure(self):
+        for provider in ("GitHubPatchSource.kt", "GitLabPatchSource.kt", "PullRequestPatchSource.kt"):
+            content = Path("src/main/kotlin/app/morphe/engine/patches", provider).read_text(encoding="utf-8")
+            self.assertIn("import kotlinx.coroutines.CancellationException", content)
+            for block in content.split("        } catch (e: Exception) {")[:-1]:
+                self.assertTrue(block.endswith("        } catch (e: CancellationException) {\n            throw e\n"), provider)
+
     def test_patcher_270_is_a_qualified_arsclib_and_real_merge_api_pair(self):
         # The previous 2.5 version freeze cannot remain after an intentional
         # and CI-validated 2.7 API migration. Fail closed on partial upgrades.
-        self.assertIn('morphe-patcher = "2.9.1-dev.5"', self.versions)
+        self.assertIn('morphe-patcher = "2.9.1-dev.8"', self.versions)
         self.assertIn('arsclib = "e016e76dcc"', self.versions)
         self.assertNotIn('morphe-patcher = "2.5.0"', self.versions)
         self.assertIn("merger.mergeBundle(", self.patch_engine)
