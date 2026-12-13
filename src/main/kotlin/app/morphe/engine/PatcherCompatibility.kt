@@ -61,6 +61,21 @@ object PatcherCompatibility {
             ?.takeUnless { it.isBlank() || it.equals("na", ignoreCase = true) }
 }
 
+/** A class-loader/linkage failure does NOT prove that a newer Patcher is required.
+ * Keep the exact missing class separately from manifest version diagnostics.
+ */
+class PatchBundleLinkageException(
+    message: String,
+    val failedClass: String,
+    cause: LinkageError,
+) : Exception(message, cause)
+
+internal val LinkageError.failedClass: String
+    get() = message?.replace('/', '.')?.let { LINKED_CLASS.find(it)?.value }
+        ?: this::class.java.simpleName
+
+private val LINKED_CLASS = Regex("""[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)+""")
+
 /** Classify genuine load/linkage errors; an older major alone is not an error. */
 enum class PatcherRequirementDirection { LEGACY_MAJOR, NEWER_REQUIRED, UNKNOWN }
 

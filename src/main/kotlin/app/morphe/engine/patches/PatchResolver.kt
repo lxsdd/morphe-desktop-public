@@ -7,6 +7,7 @@ package app.morphe.engine.patches
 
 import app.morphe.engine.GitHubPatMissingException
 import app.morphe.engine.model.Release
+import app.morphe.engine.network.HttpService
 import app.morphe.engine.network.sharedHttpClient
 import app.morphe.engine.util.Logger
 import app.morphe.engine.util.normalizeVersion
@@ -29,8 +30,18 @@ object PatchResolver {
         data class GitHubPatRequired(override val message: String) : Error(message)
         data class PrNoArtifact(override val message: String) : Error(message)
         data class PinnedTagNotFound(val tag: String, val repoPath: String) : Error("Version $tag not found in $repoPath")
-        data class ReleaseFetchFailed(override val message: String = "Failed to fetch releases") : Error(message)
+        data object PinnedTagMissing : Error("Pinned patch source has no version selected")
+        data class ReleaseFetchFailed(
+            override val message: String = "Failed to fetch releases",
+            val sourceHttpStatus: Int? = null,
+        ) : Error(message)
         data class DownloadFailed(override val message: String) : Error(message)
+        data class LegacyTrustReviewRequired(override val message: String) : Error(message)
+        data class OfflineCacheUnverified(
+            override val message: String,
+            val missingSigningKey: Boolean = false,
+            val sourceHttpStatus: Int? = null,
+        ) : Error(message)
         data class SignerChanged(
             val signer: String?,
             override val message: String = "The patch bundle is not signed by the key its source trusts"
@@ -82,6 +93,10 @@ object PatchResolver {
         onDownloadProgress: ((Float) -> Unit)? = null,
         forceRefresh: Boolean = false,
     ): ResolutionResult = withContext(Dispatchers.IO) {
+        // Online resolution is permitted only to inspect a freshly downloaded
+        // bundle's real signer for an explicit owner decision. The repository
+        // refuses to return or cache that bundle until its scoped key is trusted.
+        // Offline shortcuts below must remain blocked while legacy trust is ambiguous.
         val isPrSource = repo.remoteSource is PullRequestPatchSource
         val release: Release?
         val latestStableTag: String?
@@ -89,14 +104,15 @@ object PatchResolver {
 
         if (pinnedTag != null) {
             val releasesResult = repo.fetchReleases(forceRefresh = forceRefresh)
-            val releases = releasesResult.getOrNull()
+            val releases = releasesResult.getOrNull()?.filter { it.isUsablePublishedBundleRelease() }
             if (releases.isNullOrEmpty()) {
                 if (isPrSource) {
                     return@withContext classifyPrOrFetchError(releasesResult.exceptionOrNull())
                 }
                 return@withContext offlinePinnedOrFallback(repo, pinnedTag, strictPin, releasesResult.exceptionOrNull())
             }
-            val latestStable = releases.firstOrNull { !it.isDevRelease() }
+            val latestStable = fallbackPublishedBundleRelease(releases, prerelease = false)
+            val latestDev = fallbackPublishedBundleRelease(releases, prerelease = true)
             val matched = releases.find {
                 it.tagName == pinnedTag ||
                     it.tagName.normalizeVersion().equals(pinnedTag.normalizeVersion(), ignoreCase = true)
@@ -104,12 +120,12 @@ object PatchResolver {
             if (matched == null && strictPin) {
                 return@withContext ResolutionResult(error = Error.PinnedTagNotFound(pinnedTag, repo.repoPath))
             }
-            release = matched ?: latestStable ?: releases.firstOrNull()
+            release = matched ?: latestStable ?: latestDev
             latestStableTag = latestStable?.tagName
-            latestDevTag = releases.firstOrNull { it.isDevRelease() }?.tagName
+            latestDevTag = latestDev?.tagName
         } else if (isPrSource) {
             val prReleasesResult = repo.fetchReleases(forceRefresh = forceRefresh)
-            val prRelease = prReleasesResult.getOrNull()?.firstOrNull()
+            val prRelease = prReleasesResult.getOrNull()?.firstOrNull { it.isUsablePublishedBundleRelease() }
                 ?: return@withContext classifyPrOrFetchError(prReleasesResult.exceptionOrNull())
             release = prRelease
             latestStableTag = null
@@ -227,14 +243,34 @@ object PatchResolver {
         return resolvedFile
     }
 
+    // Only classify an actual release request failure, not a missing CDN manifest.
+    // 403 may also be an access or rate restriction; 404 does not prove deletion.
+    private fun sourceAccessStatus(cause: Throwable?): Int? =
+        (cause as? HttpService.HttpException)?.status?.value?.takeIf { it == 403 || it == 404 }
+
     private fun offlinePinnedOrFallback(
         repo: PatchRepository,
         pinnedTag: String,
         strictPin: Boolean,
         cause: Throwable? = null,
     ): ResolutionResult {
-        val cachedForTag = PatchCache.findCachedByVersion(repo.repoPath, pinnedTag)
+        if (repo.hasUnresolvedLegacyTrust()) {
+            return ResolutionResult(error = Error.LegacyTrustReviewRequired(
+                "Legacy signer/refusal state for ${repo.repoPath} is ambiguous. " +
+                    "An online signed bundle must be reviewed before any offline cache can be used."
+            ))
+        }
+        val cachedForTag = PatchCache.findCachedByVersion(repo.cacheKey, pinnedTag)
         if (cachedForTag != null) {
+            val verification = repo.verifyCachedBundleForOffline(cachedForTag)
+            if (verification.isFailure) {
+                return ResolutionResult(error = Error.OfflineCacheUnverified(
+                    verification.exceptionOrNull()?.message
+                        ?: "Offline patch bundle failed signer validation",
+                    missingSigningKey = verification.exceptionOrNull() is PatchRepository.MissingCachedSignerException,
+                    sourceHttpStatus = sourceAccessStatus(cause),
+                ))
+            }
             val isPrSource = repo.remoteSource is PullRequestPatchSource
             val resolvedVersion = PatchCache.extractVersionLabel(cachedForTag, isPrSource)
             return ResolutionResult(
@@ -244,7 +280,12 @@ object PatchResolver {
                 isOffline = true,
             )
         }
-        return if (strictPin) {
+        return if (strictPin && sourceAccessStatus(cause) != null) {
+            ResolutionResult(error = Error.ReleaseFetchFailed(
+                "Source releases are not accessible (HTTP ${sourceAccessStatus(cause)})",
+                sourceHttpStatus = sourceAccessStatus(cause),
+            ))
+        } else if (strictPin) {
             ResolutionResult(error = Error.PinnedTagNotFound(pinnedTag, repo.repoPath))
         } else {
             offlineOrError(repo, cause)
@@ -252,9 +293,24 @@ object PatchResolver {
     }
 
     private fun offlineOrError(repo: PatchRepository, cause: Throwable? = null): ResolutionResult {
+        if (repo.hasUnresolvedLegacyTrust()) {
+            return ResolutionResult(error = Error.LegacyTrustReviewRequired(
+                "Legacy signer/refusal state for ${repo.repoPath} is ambiguous. " +
+                    "An online signed bundle must be reviewed before any offline cache can be used."
+            ))
+        }
         val prSource = repo.remoteSource as? PullRequestPatchSource
-        val cached = PatchCache.findLatestCachedFile(repo.repoPath, prSource?.prNumber)
+        val cached = PatchCache.findLatestCachedFile(repo.cacheKey, prSource?.prNumber)
         return if (cached != null) {
+            val verification = repo.verifyCachedBundleForOffline(cached)
+            if (verification.isFailure) {
+                return ResolutionResult(error = Error.OfflineCacheUnverified(
+                    verification.exceptionOrNull()?.message
+                        ?: "Offline patch bundle failed signer validation",
+                    missingSigningKey = verification.exceptionOrNull() is PatchRepository.MissingCachedSignerException,
+                    sourceHttpStatus = sourceAccessStatus(cause),
+                ))
+            }
             val isPrSource = prSource != null
             val resolvedVersion = PatchCache.extractVersionLabel(cached, isPrSource)
             ResolutionResult(
@@ -266,7 +322,7 @@ object PatchResolver {
         } else {
             val message = cause?.message?.takeIf { it.isNotBlank() }
                 ?: "Failed to fetch releases for ${repo.repoPath}"
-            ResolutionResult(error = Error.ReleaseFetchFailed(message))
+            ResolutionResult(error = Error.ReleaseFetchFailed(message, sourceAccessStatus(cause)))
         }
     }
 

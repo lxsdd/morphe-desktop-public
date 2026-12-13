@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.morphe.engine.patches.PatchBundleSignerChangedException
 import app.morphe.engine.patches.PatchResolver.Channel
+import app.morphe.engine.patches.SourceReleaseCandidates
 import app.morphe.gui.data.model.PatchSource
 import app.morphe.gui.ui.icons.MorpheIcons
 import app.morphe.gui.ui.theme.MorpheTheme
@@ -33,11 +34,14 @@ fun SourcesPage(
     onRemove: (id: String) -> Unit,
     onOpenPatches: ((sourceId: String) -> Unit)? = null,
     onRefresh: () -> Unit = {},
+    onAuditSource: ((String) -> Unit)? = null,
+    sourceAudits: Map<String, SourceOnlineAudit> = emptyMap(),
     onReorder: (orderedIds: List<String>) -> Unit = {},
     enabled: Boolean = true,
     sourceVersions: Map<String, String?> = emptyMap(),
     sourceChannels: Map<String, Channel?> = emptyMap(),
     sourceUpdates: Map<String, String> = emptyMap(),
+    sourceAdditionalReleases: Map<String, SourceReleaseCandidates> = emptyMap(),
     isLoading: Boolean = false,
     sourceErrors: Map<String, String> = emptyMap(),
     sourceSigningKeyFingerprints: Map<String, String> = emptyMap(),
@@ -92,10 +96,13 @@ fun SourcesPage(
                 onRemove = onRemove,
                 onOpenPatches = onOpenPatches,
                 onReorder = onReorder,
+                onAuditSource = onAuditSource,
+                sourceAudits = sourceAudits,
                 enabled = enabled,
                 sourceVersions = sourceVersions,
                 sourceChannels = sourceChannels,
                 sourceUpdates = sourceUpdates,
+                sourceAdditionalReleases = sourceAdditionalReleases,
                 isLoading = isLoading,
                 sourceErrors = sourceErrors,
                 sourceSigningKeyFingerprints = sourceSigningKeyFingerprints,

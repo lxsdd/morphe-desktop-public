@@ -47,6 +47,20 @@ object ChangelogParser {
 
     private val BULLET_SCOPE_RE = Regex("""^\* \*\*(.+?):\*\*""")
 
+    // Official changelog: "YouTube / YouTube Music - Force original audio".
+    // Match exact named group members, never arbitrary substrings or family prefixes.
+    private val GROUP_SCOPE = Regex("""\s*/\s*|\s+&\s+|\s+and\s+""", RegexOption.IGNORE_CASE)
+
+    private fun scopeMatchesApp(scope: String, appName: String): Boolean {
+        val name = appName.trim()
+        if (name.isEmpty()) return false
+        return GROUP_SCOPE.split(scope).any { member ->
+            val part = member.trim()
+            part.equals(name, ignoreCase = true) ||
+                part.startsWith("$name - ", ignoreCase = true)
+        }
+    }
+
     private val EXPERIMENTAL_VERSION_ADDITION_RE = Regex(
         """^Add(?:ed)?\s+experimental\s+support\s+for\b""",
         RegexOption.IGNORE_CASE,
@@ -187,8 +201,7 @@ object ChangelogParser {
         return newerEntries.any { entry ->
             entry.scopedBullets.any { (scope, bullets) ->
                 val scopeMatches = appNames.any { name ->
-                    scope.equals(name, ignoreCase = true) ||
-                        scope.startsWith("$name - ", ignoreCase = true)
+                    scopeMatchesApp(scope, name)
                 }
                 scopeMatches && bullets.any { !EXPERIMENTAL_VERSION_ADDITION_RE.containsMatchIn(it) }
             }

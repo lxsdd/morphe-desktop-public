@@ -51,6 +51,18 @@ class PatchSourceLegacyFailureClassificationTest {
     }
 
     @Test
+    fun `missing loader classes do not claim a Patcher version mismatch`() {
+        val linkage = NoClassDefFoundError("org/slf4j/LoggerFactory")
+        val normalized = app.morphe.engine.PatchBundleLinkageException(
+            message = "Could not load bundle class",
+            failedClass = "org.slf4j.LoggerFactory",
+            cause = linkage,
+        )
+        assertFalse(onlyLegacyPatcherFailures(setOf("community"),
+            mapOf("community" to normalized)))
+    }
+
+    @Test
     fun `no failures never display legacy warning`() {
         assertFalse(onlyLegacyPatcherFailures(emptySet(), emptyMap()))
     }

@@ -11,6 +11,7 @@ package app.morphe.engine
 import app.morphe.engine.apk.ApkInspector
 import app.morphe.engine.apk.ApkOutputNaming
 import app.morphe.engine.apk.BundleFormats
+import app.morphe.engine.apk.ApkFormFactor
 import app.morphe.engine.model.PatchedAppRecord
 import app.morphe.engine.options.PatchBundle
 import app.morphe.engine.options.computeOptionsDrift
@@ -22,6 +23,8 @@ import app.morphe.engine.options.toPatchBundle
 import app.morphe.engine.options.updateOptionsFileFromSnapshots
 import app.morphe.engine.options.writePatchBundles
 import app.morphe.engine.patches.PatchBundleLoader
+import app.morphe.engine.patches.appliesToFormFactor
+import app.morphe.engine.patches.formFactorsOf
 import app.morphe.engine.patches.supportedVersionsFor
 import app.morphe.engine.util.FileChecksum
 import app.morphe.engine.util.Logger
@@ -30,9 +33,9 @@ import app.morphe.engine.util.signWithLegacyFallback
 import app.morphe.engine.workspace.WorkspaceManager
 import app.morphe.patcher.Patcher
 import app.morphe.patcher.PatcherConfig
+import app.morphe.engine.apk.SplitBundleArchiveGuard
 import app.morphe.patcher.apk.ApkMerger
 import app.morphe.patcher.apk.ApkUtils
-import app.morphe.patcher.dex.BytecodeMode
 import app.morphe.patcher.dex.NoOpDexVerifier
 import app.morphe.patcher.dex.SdkDexVerifier
 import app.morphe.patcher.logging.toMorpheLogger
@@ -54,6 +57,7 @@ import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.util.logging.Handler
 import java.util.logging.Level
@@ -79,7 +83,22 @@ object PatchEngine {
         val disabledPatchIndices: Set<Int> = emptySet(),
         val patchOptions: Map<String, Map<String, Any?>> = emptyMap(),
         val patchOptionIndices: Map<Int, Map<String, Any?>> = emptyMap(),
-    )
+    ) {
+        /** Resolve names ignoring case, then apply index-specific options without losing other fields. */
+        internal fun resolveOptions(patches: List<Patch>): Map<String, Map<String, Any?>> {
+            val resolved = patchOptions.entries.associate { (name, options) ->
+                val declaredName = patches.firstOrNull { it.name.equals(name, ignoreCase = true) }?.name ?: name
+                declaredName to options
+            }.toMutableMap()
+            patchOptionIndices.forEach { (index, options) ->
+                if (index in patches.indices) {
+                    val name = patches[index].name
+                    if (name != null) resolved[name] = resolved[name].orEmpty() + options
+                }
+            }
+            return resolved
+        }
+    }
 
     data class HistoryMetadata(
         val originalPackageName: String? = null,
@@ -109,13 +128,14 @@ object PatchEngine {
         val architecturesToKeep: Set<CpuArchitecture> = emptySet(),
         val tempDir: File? = null,
         val failOnError: Boolean = true,
-        val bytecodeMode: BytecodeMode = BytecodeMode.STRIP_FAST,
         val sdkToolsPath: File? = null,
         val validate: Boolean = false,
         val disablePurge: Boolean = false,
         val optionsFile: File? = null,
         val updateOptions: Boolean = false,
         val recordHistory: Boolean = true,
+        /** Original input is never retained without an explicitly selected mode. */
+        val saveOriginalApk: SaveOriginalApk? = null,
         val appDisplayName: String? = null,
         val historyMetadata: HistoryMetadata? = null,
     ) {
@@ -157,6 +177,55 @@ object PatchEngine {
     data class FailedPatch(val name: String, val error: String)
 
     /**
+     * Refuse a patched output that aliases any protected source, options, keystore
+     * or the retained-original vault. Applies to GUI and CLI before any workspace,
+     * patching, history change or replace-existing output move is attempted.
+     *
+     * Canonical paths detect relative / symlinked parents. isSameFile also detects
+     * existing hardlinks, which canonical path comparison alone does not detect.
+     * Failure to verify a destination is a refusal, never permission to overwrite.
+     */
+    internal fun outputDestinationConflict(
+        config: Config,
+        outputApk: File,
+        retainedOriginals: File = MorpheData.originalApksDir,
+    ): String? {
+        return try {
+        val target = outputApk.toPath()
+        if (Files.isSymbolicLink(target)) return "Refusing patched APK output through a symbolic link"
+        if (Files.isDirectory(target)) return "Refusing patched APK output over a directory"
+
+        val canonicalTarget = outputApk.canonicalFile
+        if (canonicalTarget.toPath().startsWith(retainedOriginals.canonicalFile.toPath())) {
+            return "Refusing patched APK output inside the retained-original store"
+        }
+
+        val protectedFiles = buildList {
+            add("original APK input" to config.inputApk)
+            config.patchFiles.forEach { add("patch bundle input" to it) }
+            config.bundleScopes.forEach { add("patch bundle input" to it.bundleFile) }
+            config.optionsFile?.let { add("patch options" to it) }
+            config.keystoreDetails?.keyStore?.let { add("selected signing keystore" to it) }
+            add("desktop configuration" to MorpheData.configFile)
+            add("default signing keystore" to MorpheData.defaultKeystoreFile)
+            add("imported signing keystore" to MorpheData.importedKeystoreFile)
+        }
+        for ((description, file) in protectedFiles) {
+            val sameCanonicalPath = canonicalTarget == file.canonicalFile
+            val sameExistingFile = Files.exists(target, LinkOption.NOFOLLOW_LINKS) &&
+                Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                Files.isSameFile(target, file.toPath())
+            if (sameCanonicalPath || sameExistingFile) {
+                return "Refusing patched APK output over $description"
+            }
+        }
+        null
+    } catch (e: Exception) {
+        "Could not safely verify the patched APK output destination: ${e.message ?: e::class.simpleName}"
+    }
+    }
+
+    /**
      * Executes the patching pipeline according to [config]. What the run reports goes to [Logger]
      * and, along with its steps, to [onEvent], from whichever thread reports it.
      */
@@ -172,7 +241,50 @@ object PatchEngine {
             ApkOutputNaming.outputApkPath(
                 inputApk = config.inputApk,
                 patchesFile = primaryPatchesFile,
+                baseOutputDir = OriginalApkStore.shared.outputBaseFor(config.inputApk),
                 appDisplayName = displayName,
+            )
+        }
+
+        // REPLACE_EXISTING below is never allowed to replace a selected input,
+        // signer material, settings or a retained original, even through hardlinks.
+        outputDestinationConflict(config, finalOutputApk)?.let { refusal ->
+            return@withContext Result(
+                success = false,
+                outputPath = finalOutputApk.absolutePath,
+                packageName = "",
+                packageVersion = "",
+                failureReason = refusal,
+                failureDetail = refusal,
+            )
+        }
+
+        // A claimed historical source hash MUST match each exact bundle file
+        // passed into the engine. Expert and repatch UIs may have created
+        // their snapshots earlier; never persist stale evidence as verified.
+        if (config.recordHistory) {
+            val provenanceFailure = verifyHistorySourceInputs(
+                config.patchFiles, config.historyMetadata?.sourcesSnapshot.orEmpty(),
+            )
+            if (provenanceFailure != null) {
+                return@withContext Result(
+                    success = false, outputPath = finalOutputApk.absolutePath,
+                    packageName = "", packageVersion = "",
+                    failureReason = provenanceFailure, failureDetail = provenanceFailure,
+                )
+            }
+        }
+
+        // Check the selected file bytes and current output identity at the start
+        // of this patch run; verify them again before publishing the result.
+        val outputPublisher = try {
+            SafeApkPublisher.prepare(config, finalOutputApk)
+        } catch (e: Exception) {
+            val reason = "Cannot safely prepare patched APK output: ${e.message ?: e::class.simpleName}"
+            return@withContext Result(
+                success = false, outputPath = finalOutputApk.absolutePath,
+                packageName = "", packageVersion = "",
+                failureReason = reason, failureDetail = reason,
             )
         }
 
@@ -213,6 +325,8 @@ object PatchEngine {
         ) { session ->
             val tempDir = session.root
             var mergedApkToCleanup: File? = null
+            var obbDirToCleanup: File? = null
+            var obbFiles: Map<String, File> = emptyMap()
             val stepResults = mutableListOf<StepResult>()
             val appliedPatches = mutableListOf<String>()
             val failedPatches = mutableListOf<FailedPatch>()
@@ -263,15 +377,24 @@ object PatchEngine {
                     // Official 2.1.1 fix: a relative source must never become a dangling
                     // symlink after it is staged in a different working directory.
                     val inputApk = config.inputApk.absoluteFile
-                    val mergedApk = File(tempDir, "${inputApk.nameWithoutExtension}-merged.apk")
+                    // Keep the Custom fail-closed archive preflight before Patcher 2.7
+                    // extracts any modules or OBB files. Never infer a different APK.
+                    SplitBundleArchiveGuard.validate(inputApk)
                     val stagedBundle = stageSplitBundleInput(inputApk, tempDir)
-
                     try {
-                        ApkMerger(JulLogger.getLogger("app.morphe.patcher.ApkMerger").toMorpheLogger()).merge(
-                            inputFile = stagedBundle,
-                            outputFile = mergedApk,
-                            cleanMetaInf = false,
+                        val merger = ApkMerger(JulLogger.getLogger("app.morphe.patcher.ApkMerger").toMorpheLogger())
+                        val mergeDir = File(tempDir, "merge").also { it.mkdirs() }
+                        // Shared 2.7 merger selects the base module and contains ZIP paths.
+                        // Retain every module (device=null), never select a connected device.
+                        val merged = merger.mergeBundle(
+                            bundleFile = stagedBundle,
+                            workDir = mergeDir,
                         )
+                        mergedApkToCleanup = merged.apk
+                        obbDirToCleanup = File(mergeDir, "obb")
+                        obbFiles = merged.obbFiles
+                        if (obbFiles.isNotEmpty()) info("Extracted ${obbFiles.size} OBB file(s) from the bundle")
+                        merged.apk
                     } finally {
                         if (stagedBundle != inputApk) {
                             runCatching { Files.deleteIfExists(stagedBundle.toPath()) }
@@ -279,10 +402,7 @@ object PatchEngine {
                         tempDir.listFiles()?.filter { it.name.startsWith("tmp_") }?.forEach {
                             it.deleteRecursivelyInParallel()
                         }
-                        cleanupLegacyBundleTmp(inputApk)
                     }
-                    mergedApkToCleanup = mergedApk
-                    mergedApk
                 } else {
                     config.inputApk
                 }
@@ -300,7 +420,6 @@ object PatchEngine {
                 apkFile = actualInputApk,
                 temporaryFilesPath = patcherTempDir,
                 keepArchitectures = config.architecturesToKeep,
-                useBytecodeMode = config.bytecodeMode,
                 fileWorkspacePath = File(tempDir, "workspace").also { it.mkdirs() },
                 verifier = verifier,
                 validate = config.validate,
@@ -308,6 +427,7 @@ object PatchEngine {
                 progress = { task, done, total ->
                     if (scopeContext.isActive) onEvent(PatchEvent.TaskProgress(task, done, total))
                 },
+                obbFiles = obbFiles,
             )
 
             report(PatchEvent.StepStarted(PatchStep.LOADING_PATCHES))
@@ -315,6 +435,7 @@ object PatchEngine {
             Patcher(patcherConfig).use { patcher ->
                 val packageName = patcher.context.packageMetadata.packageName
                 val packageVersion = patcher.context.packageMetadata.versionName
+                val packageVersionCode = patcher.context.packageMetadata.versionCode.toLongOrNull()
 
                 currentCoroutineContext().ensureActive()
 
@@ -410,6 +531,15 @@ object PatchEngine {
                     }
 
                     val allLoadedPatches = loadedBundles.flatMap { it.patches }.toSet()
+                    // Per-source form factor qualification (upstream d3f421e).
+                    // Never let one bundle's TV declaration filter a separate
+                    // bundle that does not split this package into builds.
+                    val sourceBuildFactors = loadedBundles.map { it.patches.formFactorsOf(packageName) }
+                    val firstSplit = sourceBuildFactors.firstOrNull { it.size > 1 }
+                    val buildFormFactor = firstSplit?.let {
+                        ApkFormFactor.narrowing(it, config.inputApk)
+                    }
+                    buildFormFactor?.let { info("Selecting ${it.name.lowercase()} build patches") }
                     val flatResolvedOpts = if (config.flatPatchOptions.isNotEmpty()) {
                         resolveFlatPatchOptions(
                             patches = allLoadedPatches,
@@ -426,16 +556,7 @@ object PatchEngine {
                         val jsonOpts = jsonOptionsByFile[lb.sourceFile] ?: emptyMap()
 
                         val patchesList = lb.patches.toList()
-                        val resolvedScopeOptions = scope.patchOptions.toMutableMap()
-                        scope.patchOptionIndices.forEach { (idx, opts) ->
-                            if (idx in patchesList.indices) {
-                                val name = patchesList[idx].name
-                                if (name != null) {
-                                    val existing = resolvedScopeOptions[name] ?: emptyMap()
-                                    resolvedScopeOptions[name] = existing + opts
-                                }
-                            }
-                        }
+                        val resolvedScopeOptions = scope.resolveOptions(patchesList)
 
                         val effectiveEnabledNames = scope.enabledPatchNames.ifEmpty { config.enabledPatches }
                         val effectiveDisabledNames = scope.disabledPatchNames.ifEmpty { config.disabledPatches }
@@ -444,6 +565,8 @@ object PatchEngine {
                             patches = lb.patches,
                             packageName = packageName,
                             packageVersion = packageVersion,
+                            packageVersionCode = packageVersionCode,
+                            formFactor = buildFormFactor.takeIf { sourceBuildFactors[i].size > 1 },
                             enabledNames = effectiveEnabledNames,
                             enabledIndices = scope.enabledPatchIndices,
                             disabledNames = effectiveDisabledNames,
@@ -488,6 +611,10 @@ object PatchEngine {
                         patches = config.patches,
                         packageName = packageName,
                         packageVersion = packageVersion,
+                        packageVersionCode = packageVersionCode,
+                        formFactor = ApkFormFactor.narrowing(
+                            config.patches.formFactorsOf(packageName), config.inputApk,
+                        ),
                         enabledPatches = config.enabledPatches,
                         disabledPatches = config.disabledPatches,
                         exclusiveMode = config.exclusiveMode,
@@ -649,18 +776,48 @@ object PatchEngine {
                     }
                 }
 
-                finalOutputApk.parentFile?.mkdirs()
-                // A move is a rename on the same drive and falls back to copy and delete across drives
-                Files.move(rebuiltApk.toPath(), finalOutputApk.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                // The final output is staged beside its destination and published
+                // only after re-verifying unchanged originals, selected bundles,
+                // existing output identity and signer inputs. Never truncate in place.
+                try {
+                    outputPublisher.publish(rebuiltApk)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@withContext earlyResult(
+                        "Could not safely save patched APK: ${e.message ?: e::class.simpleName}",
+                        e.toString(),
+                    )
+                }
                 info("Saved to ${finalOutputApk.absolutePath}")
 
                 val isSuccess = !config.failOnError || failedPatches.isEmpty()
 
                 var historyRecord: PatchedAppRecord? = null
+                var historyWriteFailure: String? = null
                 if (config.recordHistory && isSuccess) {
                     try {
                         val (sha, size) = FileChecksum.fingerprintOrNull(finalOutputApk.absolutePath)
                         val manifest = runCatching { ApkInspector.inspect(finalOutputApk) }.getOrNull()
+                        val originalPackage = config.historyMetadata?.originalPackageName
+                            ?.takeIf { it.isNotBlank() } ?: packageName
+                        // Copy is deliberately performed only after a successful patch result.
+                        // Existing kept originals are never replaced or purged automatically.
+                        val kept = if (config.saveOriginalApk != null &&
+                            config.inputApk.isFile &&
+                            config.inputApk.canonicalFile != finalOutputApk.canonicalFile
+                        ) {
+                            try {
+                                info("Saving user-requested original APK copy...")
+                                OriginalApkStore.shared.save(config.inputApk, originalPackage, packageVersion)
+                                    .also { if (it != null) info("Original APK copy verified and retained.") }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                warn("Could not retain the original APK: " + (e.message ?: e::class.simpleName))
+                                null
+                            }
+                        } else null
                         val record = PatchedAppRecord(
                             packageName = config.historyMetadata?.originalPackageName?.takeIf { it.isNotBlank() } ?: packageName,
                             currentPackageName = manifest?.packageName,
@@ -669,7 +826,7 @@ object PatchEngine {
                                 ?: packageName,
                             apkVersion = manifest?.versionName?.takeIf { it.isNotBlank() } ?: packageVersion,
                             apkVersionCode = manifest?.versionCode,
-                            inputApkPath = config.inputApk.absolutePath,
+                            inputApkPath = (kept ?: config.inputApk).absolutePath,
                             outputApkPath = finalOutputApk.absolutePath,
                             outputApkSha256 = sha,
                             outputApkSize = if (size > 0L) size else finalOutputApk.length(),
@@ -681,20 +838,43 @@ object PatchEngine {
                         )
                         PatchedAppStore.shared.upsert(record)
                         historyRecord = record
+                        // MOVE is never an implicit cleanup. Only the explicitly chosen
+                        // MOVE mode may remove an input, and only after persisted history,
+                        // preserved bytes and unchanged input have been verified.
+                        if (config.saveOriginalApk == SaveOriginalApk.MOVE && kept != null) {
+                            if (!OriginalApkStore.shared.removeVerifiedSourceAfterHistory(
+                                    config.inputApk, kept, record.packageName
+                                )) {
+                                warn("Original preserved, but source file was not removed; check it manually.")
+                            } else {
+                                info("Explicitly requested original APK move completed after history verification.")
+                            }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        warn("Failed to record patched app to store: ${e.message ?: e::class.simpleName}")
+                        historyWriteFailure = "Patched APK saved at ${finalOutputApk.absolutePath}, " +
+                            "but the patch history could not be saved: ${e.message ?: e::class.simpleName}. " +
+                            "Do not install or rely on update freshness until the history is repaired."
+                        warn(historyWriteFailure)
                     }
                 }
 
-                val failureReason = if (isSuccess) null else {
+                val historyCompletion = patchHistoryCompletion(
+                    patchedApkSucceeded = isSuccess,
+                    recordHistory = config.recordHistory,
+                    historySaved = historyRecord != null,
+                    historyFailure = historyWriteFailure,
+                )
+                val failureReason = if (historyCompletion.failure != null) historyCompletion.failure
+                else if (isSuccess) null else {
                     failedPatches.firstOrNull()?.let { "${it.name}: ${it.error.lineSequence().first()}" }
                         ?: stepResults.lastOrNull { !it.success }?.let { "Step ${it.step} failed: ${it.error}" }
                         ?: "Unknown patching failure"
                 }
 
-                val failureDetail = if (isSuccess) null else {
+                val failureDetail = if (historyCompletion.failure != null) historyCompletion.failure
+                else if (isSuccess) null else {
                     buildString {
                         failedPatches.forEach { fp ->
                             appendLine("Patch '${fp.name}' failed:")
@@ -707,7 +887,7 @@ object PatchEngine {
                 }
 
                 return@withContext Result(
-                    success = isSuccess,
+                    success = historyCompletion.success,
                     outputPath = finalOutputApk.absolutePath,
                     packageName = packageName,
                     packageVersion = packageVersion,
@@ -727,6 +907,7 @@ object PatchEngine {
             patcherLogger.useParentHandlers = prevUseParentHandlers
             if (!session.retain) {
                 mergedApkToCleanup?.delete()
+                obbDirToCleanup?.deleteRecursively()
             }
 
             if (config.optionsFile != null && config.updateOptions && patchesSnapshotForFinally.isNotEmpty()) {
@@ -768,6 +949,8 @@ object PatchEngine {
         patches: Set<Patch>,
         packageName: String,
         packageVersion: String,
+        packageVersionCode: Long?,
+        formFactor: app.morphe.patcher.patch.FormFactor?,
         enabledNames: Set<String>,
         enabledIndices: Set<Int>,
         disabledNames: Set<String>,
@@ -784,7 +967,7 @@ object PatchEngine {
         patches.withIndex().forEach patchLoop@{ (i, patch) ->
             val patchName = patch.name ?: return@patchLoop
             val patchNameLower = patchName.lowercase()
-            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, force, log)) {
+            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, formFactor, force, log)) {
                 return@patchLoop
             }
 
@@ -817,6 +1000,8 @@ object PatchEngine {
         patches: Set<Patch>,
         packageName: String,
         packageVersion: String,
+        packageVersionCode: Long?,
+        formFactor: app.morphe.patcher.patch.FormFactor?,
         enabledPatches: Set<String>,
         disabledPatches: Set<String>,
         exclusiveMode: Boolean,
@@ -830,7 +1015,7 @@ object PatchEngine {
             val patchName = patch.name ?: return@patchLoop
             val patchNameLower = patchName.lowercase()
 
-            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, forceCompatibility, log)) {
+            if (!isPatchCompatible(patch, patchName, packageName, packageVersion, packageVersionCode, formFactor, forceCompatibility, log)) {
                 return@patchLoop
             }
 
@@ -855,9 +1040,15 @@ object PatchEngine {
         patchName: String,
         packageName: String,
         packageVersion: String,
+        packageVersionCode: Long?,
+        formFactor: app.morphe.patcher.patch.FormFactor?,
         force: Boolean,
         log: (String) -> Unit,
     ): Boolean {
+        if (!patch.appliesToFormFactor(packageName, formFactor)) {
+            log("Skipping \"$patchName\": patch belongs to another device build of $packageName")
+            return false
+        }
         val supportedVersions = patch.supportedVersionsFor(packageName)
         when {
             supportedVersions != null && supportedVersions.isEmpty() -> return false
@@ -869,18 +1060,20 @@ object PatchEngine {
                 }
             }
         }
-        return true
-    }
-
-    private fun cleanupLegacyBundleTmp(inputApk: File) {
-        runCatching {
-            val parent = inputApk.parentFile ?: return
-            val hex8 = "%08x".format(inputApk.name.hashCode())
-            val prefix = "tmp_$hex8"
-            parent.listFiles()?.filter { file ->
-                file.isDirectory && file.name.startsWith(prefix, ignoreCase = true)
-            }?.forEach { it.deleteRecursivelyInParallel() }
+        // The Patcher 2.5 selector only considers version names. Use the
+        // signed source's exact per-build declaration before running a patch.
+        if (!force) {
+            val matchingCodes = patch.compatibility.orEmpty()
+                .filter { it.packageName == packageName }
+                .flatMap { it.targets }
+                .filter { it.version == packageVersion }
+                .map { target -> target.versionCodes?.values?.toSet() }
+            if (!matchesDeclaredBuildCodes(matchingCodes, packageVersionCode)) {
+                log("Skipping \"$patchName\": incompatible build code for $packageName $packageVersion")
+                return false
+            }
         }
+        return true
     }
 
     private class PatchFailedException(message: String, cause: Throwable) : Exception(message, cause)

@@ -17,6 +17,7 @@ object RepositoryLinks {
         val expectedHost = when (source.type) {
             PatchSourceType.DEFAULT, PatchSourceType.GITHUB -> "github.com"
             PatchSourceType.GITLAB -> "gitlab.com"
+            PatchSourceType.CODEBERG -> "codeberg.org"
             PatchSourceType.LOCAL -> return null
         }
         return canonicalize(source.url, expectedHost)?.let(::RepositoryWebLink)
@@ -28,6 +29,9 @@ object RepositoryLinks {
      * remote URL; display names and local paths are never treated as identity.
      */
     internal fun legacyRepositoryId(source: PatchSource): String? {
+        // No pre-Codeberg history row can legitimately identify this provider
+        // from an owner/repo-only legacy slug shared with GitHub.
+        if (source.type == PatchSourceType.CODEBERG) return null
         val canonicalUrl = resolve(source)?.url ?: return null
         return URI(canonicalUrl).path.trim('/').takeIf(String::isNotBlank)
     }
@@ -46,7 +50,7 @@ object RepositoryLinks {
 
     private fun canonicalizeKnownHost(rawUrl: String?): String? {
         val host = parseStrictHttps(rawUrl)?.host?.lowercase() ?: return null
-        if (host != "github.com" && host != "gitlab.com") return null
+        if (host != "github.com" && host != "gitlab.com" && host != "codeberg.org") return null
         return canonicalize(rawUrl, host)
     }
 

@@ -83,4 +83,74 @@ class ScopedPatchChangelogProofTest {
         assertFalse(sourceContainsCompatiblePackage(src, "com.google.android.youtube"))
         assertFalse(sourceContainsCompatiblePackage(null, "org.example.app"))
     }
+    @Test
+    fun `grouped official patch scope has exact app attribution`() {
+        val entries = listOf(ChangelogEntry("2.4.0", null, "", mapOf(
+            "YouTube / YouTube Music - Force original audio" to listOf("Fix playback"),
+        )))
+        assertTrue(hasConfirmedScopedPatchChange("2.3.0", "2.4.0", entries, setOf("YouTube")))
+        assertTrue(hasConfirmedScopedPatchChange("2.3.0", "2.4.0", entries, setOf("YouTube Music")))
+        assertFalse(hasConfirmedScopedPatchChange("2.3.0", "2.4.0", entries, setOf("Reddit")))
+    }
+
+    @Test
+    fun `patch source matching by package alone cannot prove recorded build eligibility`() {
+        val patches = listOf(PatchMetadata(
+            name = "Version-bound patch",
+            compatiblePackages = listOf(CompatiblePackage(
+                name = "com.example.app", versions = listOf("1.2"),
+                versionBuildCodes = mapOf("1.2" to setOf(42)),
+            )),
+        ))
+        fun record(version: String, code: Int? = 42) = PatchedAppRecord(
+            packageName = "com.example.app", displayName = "Synthetic",
+            apkVersion = version, apkVersionCode = code,
+            inputApkPath = "/synthetic/input.apk", outputApkPath = "/synthetic/output.apk",
+            patchedAt = 1L, patchedWithMorpheVersion = "synthetic",
+        )
+        assertTrue(sourceContainsCompatiblePackage(patches, "com.example.app"))
+        assertTrue(sourceContainsCompatibleRecordedBuild(patches, record("1.2")))
+        assertFalse(sourceContainsCompatibleRecordedBuild(patches, record("1.1")))
+        assertFalse(sourceContainsCompatibleRecordedBuild(patches, record("1.2", 99)))
+        assertFalse(sourceContainsCompatibleRecordedBuild(patches, record("1.2", null)))
+        assertFalse(sourceContainsCompatibleRecordedBuild(patches, record("unknown")))
+        assertFalse(sourceContainsCompatibleRecordedBuild(null, record("1.2")))
+        assertFalse(sourceContainsCompatibleRecordedBuild(patches, record("1.2").copy(packageName="other")))
+    }
+
+    @Test
+    fun `unrestricted and experimental version metadata retain positive proof`() {
+        val patches = listOf(PatchMetadata(
+            name = "Experimental",
+            compatiblePackages = listOf(CompatiblePackage(
+                name = "com.example.app", experimentalVersions = listOf("1.4"),
+            )),
+        ))
+        fun record(ver: String) = PatchedAppRecord(
+            packageName = "com.example.app", displayName = "Synthetic",
+            apkVersion = ver, inputApkPath = "/synthetic/input.apk",
+            outputApkPath = "/synthetic/output.apk",
+            patchedAt = 1L, patchedWithMorpheVersion = "synthetic",
+        )
+        assertTrue(sourceContainsCompatibleRecordedBuild(patches, record("1.4")))
+        assertFalse(sourceContainsCompatibleRecordedBuild(patches, record("1.2")))
+    }
+
+    @Test
+    fun `no changes from an explicitly unused historical bundle can enter patch proof`() {
+        val record = PatchedAppRecord(
+            packageName = "com.example.app", displayName = "Synthetic",
+            apkVersion = "1.2", inputApkPath = "/synthetic/input.apk",
+            outputApkPath = "/synthetic/output.apk",
+            patchedAt = 1L, patchedWithMorpheVersion = "synthetic",
+            patchSelectionByBundle = mapOf("Unused" to emptySet(), "Selected" to setOf("one")),
+            sourcesSnapshot = listOf(
+                PatchedAppRecord.PatchedSourceSnapshot("id1", "Unused", "2.1"),
+                PatchedAppRecord.PatchedSourceSnapshot("id2", "Selected", "2.1"),
+                PatchedAppRecord.PatchedSourceSnapshot("id3", "Legacy", "2.1"),
+            ),
+        )
+        assertTrue(recordedPatchSourcesInUse(record).map { it.sourceId } ==
+            listOf("id2", "id3"))
+    }
 }
