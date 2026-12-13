@@ -50,7 +50,10 @@ class PatchBundleSigningTest {
         val files: MutableMap<String, File> = mutableMapOf()
     ) : RemotePatchSource {
         override val provider: PatchProvider = PatchProvider.GITHUB
-        override suspend fun listReleases(): Result<List<Release>> = Result.success(emptyList())
+        var releases: List<Release> = emptyList()
+        var downloadCount = 0
+            private set
+        override suspend fun listReleases(): Result<List<Release>> = Result.success(releases)
         override suspend fun fetchLatestFromManifest(prerelease: Boolean): Result<Release> =
             Result.failure(UnsupportedOperationException())
 
@@ -59,6 +62,7 @@ class PatchBundleSigningTest {
             targetFile: File,
             onProgress: ((bytesRead: Long, contentLength: Long?) -> Unit)?
         ): Result<File> {
+            downloadCount++
             val source = files[asset.name] ?: return Result.failure(Exception("File not found: ${asset.name}"))
             targetFile.parentFile?.mkdirs()
             source.copyTo(targetFile, overwrite = true)
@@ -412,8 +416,86 @@ class PatchBundleSigningTest {
         assertNull(repo.getVerifiedCachedFile(release))
         val result = PatchResolver.resolveRemote(repo, usePreRelease = false)
         assertNull(result.patchFile)
-        assertIs<PatchResolver.Error.OfflineCacheUnverified>(result.error)
+        assertTrue(assertIs<PatchResolver.Error.OfflineCacheUnverified>(result.error).missingSigningKey)
+        val pinned = PatchResolver.resolveRemote(repo, usePreRelease = false, pinnedTag = release.tagName, strictPin = true)
+        assertNull(pinned.patchFile)
+        assertTrue(assertIs<PatchResolver.Error.OfflineCacheUnverified>(pinned.error).missingSigningKey)
         assertTrue(cached.exists())
+    }
+
+    @Test
+    fun `unpinned community cache recovers via fresh online resolution but never becomes offline trust`() = runBlocking {
+        val old = createBundle("old-unsigned-cache", 31)
+        val fresh = createBundle("fresh-unsigned-remote", 32)
+        val (release, remote) = releaseWithAsset("v8.3.1", "community-refresh.mpp", old)
+        val cached = PatchRepository(remote).downloadPatches(release).getOrThrow()
+        remote.files[release.assets.single().name] = fresh
+        remote.releases = listOf(release)
+        val reopened = PatchRepository(remote)
+        assertEquals(cached, PatchCache.getCachedFile(reopened.cacheKey, release))
+        val resolved = PatchResolver.resolveRemote(reopened, usePreRelease = false)
+        assertEquals(cached, resolved.patchFile)
+        assertFalse(resolved.isOffline)
+        assertEquals(2, remote.downloadCount)
+        assertContentEquals(fresh.readBytes(), cached.readBytes())
+        assertNull(reopened.readSigningKey())
+        assertTrue(reopened.verifyCachedBundleForOffline(cached).isFailure)
+        assertNull(reopened.getVerifiedCachedFile(release))
+    }
+
+    @Test
+    fun `unpinned cache can enroll only the actual freshly downloaded signer`() = runBlocking {
+        val old = createBundle("untrusted-old-signer", 33, OTHER_KEY)
+        val fresh = createBundle("fresh-declared-signer", 34, KEY)
+        val (published, remote) = releaseWithAsset("v8.3.2", "fresh-signer.mpp", fresh, publicKey = PUBLIC_KEY)
+        val release = published.copy(assets = published.assets.map { it.copy(size = 0L) })
+        val repo = PatchRepository(remote)
+        val cached = PatchCache.cachedFile(repo.cacheKey, release, release.assets.single())
+        old.copyTo(cached, overwrite = true)
+        assertEquals(cached, PatchCache.getCachedFile(repo.cacheKey, release))
+        assertNull(repo.readSigningKey())
+        assertTrue(repo.verifyCachedBundleForOffline(cached).isFailure)
+        assertEquals(cached, repo.downloadPatches(release).getOrThrow())
+        assertEquals(1, remote.downloadCount)
+        assertEquals(PUBLIC_KEY, repo.readSigningKey())
+        assertContentEquals(fresh.readBytes(), cached.readBytes())
+        assertEquals(cached, repo.verifyCachedBundleForOffline(cached).getOrThrow())
+    }
+
+    @Test
+    fun `failed remote recovery preserves unverified cache and never supplies a patch file`() = runBlocking {
+        val old = createBundle("unverified-recovery-failure", 35)
+        val (release, remote) = releaseWithAsset("v8.3.3", "unverified-recovery.mpp", old)
+        val cached = PatchRepository(remote).downloadPatches(release).getOrThrow()
+        remote.files.clear()
+        remote.releases = listOf(release)
+        val reopened = PatchRepository(remote)
+        assertEquals(cached, PatchCache.getCachedFile(reopened.cacheKey, release))
+        val result = PatchResolver.resolveRemote(reopened, usePreRelease = false)
+        assertNull(result.patchFile)
+        assertIs<PatchResolver.Error.DownloadFailed>(result.error)
+        assertEquals(2, remote.downloadCount)
+        assertNull(reopened.readSigningKey())
+        assertContentEquals(old.readBytes(), cached.readBytes())
+        assertNull(reopened.getVerifiedCachedFile(release))
+    }
+
+    @Test
+    fun `unpinned cache recovery still enforces a published signing key`() = runBlocking {
+        val old = createBundle("old-cache-declared-key", 36)
+        val freshWrong = createBundle("fresh-wrong-key", 37, OTHER_KEY)
+        val (published, remote) = releaseWithAsset("v8.3.4", "declared-key-recovery.mpp", freshWrong, publicKey = PUBLIC_KEY)
+        val release = published.copy(assets = published.assets.map { it.copy(size = 0L) })
+        val repo = PatchRepository(remote)
+        val cached = PatchCache.cachedFile(repo.cacheKey, release, release.assets.single())
+        old.copyTo(cached, overwrite = true)
+        assertEquals(cached, PatchCache.getCachedFile(repo.cacheKey, release))
+        val result = repo.downloadPatches(release)
+        assertEquals(OTHER_PUBLIC_KEY, assertIs<PatchBundleSignerChangedException>(result.exceptionOrNull()).signer)
+        assertEquals(1, remote.downloadCount)
+        assertNull(repo.readSigningKey())
+        assertContentEquals(old.readBytes(), cached.readBytes())
+        assertTrue(repo.verifyCachedBundleForOffline(cached).isFailure)
     }
 
     @Test

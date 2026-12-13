@@ -33,7 +33,10 @@ object PatchResolver {
         data class ReleaseFetchFailed(override val message: String = "Failed to fetch releases") : Error(message)
         data class DownloadFailed(override val message: String) : Error(message)
         data class LegacyTrustReviewRequired(override val message: String) : Error(message)
-        data class OfflineCacheUnverified(override val message: String) : Error(message)
+        data class OfflineCacheUnverified(
+            override val message: String,
+            val missingSigningKey: Boolean = false,
+        ) : Error(message)
         data class SignerChanged(
             val signer: String?,
             override val message: String = "The patch bundle is not signed by the key its source trusts"
@@ -253,7 +256,8 @@ object PatchResolver {
             if (verification.isFailure) {
                 return ResolutionResult(error = Error.OfflineCacheUnverified(
                     verification.exceptionOrNull()?.message
-                        ?: "Offline patch bundle failed signer validation"
+                        ?: "Offline patch bundle failed signer validation",
+                    missingSigningKey = verification.exceptionOrNull() is PatchRepository.MissingCachedSignerException,
                 ))
             }
             val isPrSource = repo.remoteSource is PullRequestPatchSource
@@ -286,7 +290,8 @@ object PatchResolver {
             if (verification.isFailure) {
                 return ResolutionResult(error = Error.OfflineCacheUnverified(
                     verification.exceptionOrNull()?.message
-                        ?: "Offline patch bundle failed signer validation"
+                        ?: "Offline patch bundle failed signer validation",
+                    missingSigningKey = verification.exceptionOrNull() is PatchRepository.MissingCachedSignerException,
                 ))
             }
             val isPrSource = prSource != null

@@ -234,6 +234,10 @@ class PatchRepository(
      * may enroll a newly seen signer, but an offline file never may: cached
      * bytes and filenames alone are not evidence of their remote provenance.
      */
+    internal class MissingCachedSignerException(repoPath: String) : SecurityException(
+        "Offline cache for $repoPath has no pinned signing key; reconnect and review a fresh bundle"
+    )
+
     fun verifyCachedBundleForOffline(file: File): Result<File> = runCatching {
         if (hasUnresolvedLegacyTrust()) {
             throw SecurityException("Ambiguous legacy signer trust cannot authorize offline patches")
@@ -243,9 +247,7 @@ class PatchRepository(
             throw SecurityException("Offline bundle is not a regular file in this source's cache")
         }
         val expected = readSigningKey() ?: officialSigningKey
-            ?: throw SecurityException(
-                "Offline cache for $repoPath has no pinned signing key; reconnect and review a fresh bundle"
-            )
+            ?: throw MissingCachedSignerException(repoPath)
         val actual = PatchBundleSignature.verify(file)
         if (actual != expected) {
             // A cached attack or corruption must never offer a signer-change
@@ -343,12 +345,23 @@ class PatchRepository(
         PatchCache.getCachedFile(cacheKey, release)?.let { cachedFile ->
             // Cached bytes can never provide signer-change evidence for a new
             // owner trust prompt: only fresh online verified downloads may.
-            return@withContext verifyCachedBundleForOffline(cachedFile).mapCatching { verified ->
-                Logger.info("Using verified cached patches: ${verified.absolutePath} (${verified.length()} bytes)")
-                refusedFile.delete()
-                onProgress(1f)
-                verified
+            val verification = verifyCachedBundleForOffline(cachedFile)
+            if (verification.isSuccess) {
+                return@withContext verification.mapCatching { verified ->
+                    Logger.info("Using verified cached patches: ${verified.absolutePath} (${verified.length()} bytes)")
+                    refusedFile.delete()
+                    onProgress(1f)
+                    verified
+                }
             }
+            // An unpinned cache is not offline evidence. Re-enter the existing
+            // fresh remote download and verification path instead of trusting
+            // the cached bytes or preventing the source from recovering online.
+            // Every other integrity, path or legacy-trust failure remains closed.
+            if (verification.exceptionOrNull() !is MissingCachedSignerException) {
+                return@withContext verification
+            }
+            Logger.info("Unpinned cache for $repoPath requires a fresh remote download")
         }
 
         // Freeze the source trust pin BEFORE the first network byte is fetched.
