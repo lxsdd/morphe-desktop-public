@@ -730,6 +730,7 @@ class PatchSelectionViewModel(
             patchesFile = primaryPatchesFile,
             appDisplayName = apkName,
             appVersion = apkVersion,
+            createOutputDir = false,
         ).name
 
         val state = uiState.value

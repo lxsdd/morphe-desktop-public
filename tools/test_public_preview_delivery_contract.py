@@ -64,13 +64,13 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         catalog = pathlib.Path("gradle/libs.versions.toml").read_text(encoding="utf-8")
         workflow = pathlib.Path(".github/workflows/build_pull_request.yml").read_text(encoding="utf-8")
         test = pathlib.Path("src/test/kotlin/app/morphe/engine/OfficialStablePatchBundleSmokeTest.kt").read_text(encoding="utf-8")
-        self.assertIn('morphe-patcher = "2.9.0"', catalog)
-        self.assertIn("v2.6.0-dev.10/patches-2.6.0-dev.10.mpp", workflow)
-        self.assertIn("36f397dcc3df2803ecfc3004e50cf5dce3d52fae96bc85db3dbcac92febf1bc9", workflow)
+        self.assertIn('morphe-patcher = "2.9.1-dev.5"', catalog)
+        self.assertIn("v2.6.0-dev.13/patches-2.6.0-dev.13.mpp", workflow)
+        self.assertIn("ccfff99ef29ddf5f07782a80c0ff8bb11865a43c261d94c9735bf93c0225d6e5", workflow)
         self.assertIn("MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE", workflow)
         self.assertNotIn("v2.6.0-dev.7/patches-2.6.0-dev.7.mpp", workflow)
-        self.assertIn("experimentalOfficialBundleLoadsWithPatcher290AndKeepsSigner", test)
-        self.assertIn('assertEquals("2.9.0", PatcherCompatibility.currentPatcherVersion)', test)
+        self.assertIn("experimentalOfficialBundleLoadsWithPatcher291Dev5AndKeepsSigner", test)
+        self.assertIn('assertEquals("2.9.1-dev.5", PatcherCompatibility.currentPatcherVersion)', test)
 
     def test_upstream23_source_progress_is_really_wired_without_weaker_custom_guards(self):
         loader = pathlib.Path("src/main/kotlin/app/morphe/gui/util/EnabledSourcesLoader.kt").read_text(encoding="utf-8")
@@ -274,7 +274,7 @@ class PublicPreviewDeliveryContractTest(unittest.TestCase):
         self.assertIn("PUBLIC_RELEASE_VERSION=PASS", pathlib.Path(
             "tools/require_monotonic_public_beta.py"
         ).read_text(encoding="utf-8"))
-        self.assertIn("CURRENT_PATCHER_VERSION=2.9.0", self.source)
+        self.assertIn("CURRENT_PATCHER_VERSION=2.9.1-dev.5", self.source)
         self.assertNotIn("OFFICIAL_PATCHER_BASE=v2.4.0", self.source)
 
     def test_monotonic_release_guard_rejects_same_older_and_malformed(self):

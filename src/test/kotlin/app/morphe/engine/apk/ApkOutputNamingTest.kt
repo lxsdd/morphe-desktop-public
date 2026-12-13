@@ -10,6 +10,8 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ApkOutputNamingTest {
 
@@ -26,6 +28,23 @@ class ApkOutputNamingTest {
         appDisplayName = appDisplayName,
         appVersion = "1.0.0",
     )
+
+    @Test
+    fun `preview does not create output directory but actual output does`() {
+        val preview = ApkOutputNaming.outputApkPath(
+            inputApk = File(tmpDir, "input.apk"),
+            baseOutputDir = tmpDir,
+            appDisplayName = "Preview App",
+            appVersion = "1.0.0",
+            createOutputDir = false,
+        )
+        assertEquals(File(tmpDir, "Preview-App/Preview-App-1.0.0.apk"), preview)
+        assertFalse(preview.parentFile.exists())
+        assertFalse(preview.exists())
+        assertEquals(preview, outputFor("Preview App"))
+        assertTrue(preview.parentFile.isDirectory)
+        assertFalse(preview.exists())
+    }
 
     @Test
     fun `spaces in app name become dashes`() {

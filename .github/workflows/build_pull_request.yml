@@ -90,12 +90,12 @@ jobs:
             'https://github.com/MorpheApp/morphe-patches/releases/download/v2.5.0/patches-2.5.0.mpp' -o "$official23"
           echo "e9add83341dca919f32dc565a52aadbec3abd55cea47745bdc0f7e84a49a0412  $official23" | sha256sum -c -
           echo "MORPHE_OFFICIAL_LATEST_PATCHES_TEST_FILE=$official23" >> "$GITHUB_ENV"
-          # SHA-256 pinned official experimental bundle probes new Patcher 2.5.0 APIs.
-          # Fixture digest from official v2.6.0-dev.10 release asset; read-only, NOT a user app-update.
-          experimental="$RUNNER_TEMP/official-patches-2.6.0-dev.10.mpp"
+          # SHA-256 pinned official experimental bundle probes current official patch metadata and compatibility.
+          # Fixture digest from official v2.6.0-dev.13 release asset; read-only, NOT a user app-update.
+          experimental="$RUNNER_TEMP/official-patches-2.6.0-dev.13.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
-            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.6.0-dev.10/patches-2.6.0-dev.10.mpp' -o "$experimental"
-          echo "36f397dcc3df2803ecfc3004e50cf5dce3d52fae96bc85db3dbcac92febf1bc9  $experimental" | sha256sum -c -
+            'https://github.com/MorpheApp/morphe-patches/releases/download/v2.6.0-dev.13/patches-2.6.0-dev.13.mpp' -o "$experimental"
+          echo "ccfff99ef29ddf5f07782a80c0ff8bb11865a43c261d94c9735bf93c0225d6e5  $experimental" | sha256sum -c -
           echo "MORPHE_OFFICIAL_EXPERIMENTAL_PATCHES_TEST_FILE=$experimental" >> "$GITHUB_ENV"
           piko="$RUNNER_TEMP/piko-patches-3.11.1.mpp"
           curl -fL --retry 2 --connect-timeout 20 \
