@@ -359,5 +359,13 @@ class SafeUpstreamPortContractTest(unittest.TestCase):
         self.assertNotIn("refused.getOrNull(1)", refused_block)
 
 
+    def test_incompatible_bundle_restores_only_universal_saved_picks(self):
+        source = Path("src/main/kotlin/app/morphe/gui/ui/screens/patches/PatchSelectionViewModel.kt").read_text(encoding="utf-8")
+        branch = source.split("if (bundleIncompatible) {", 1)[1].split("} else {", 1)[0]
+        self.assertIn("combined.intersect(", branch)
+        self.assertIn("patches.filter { it.isUniversal }", branch)
+        self.assertIn("savedByBundle[bundle.bundleId]?.intersect(universalIds)", source)
+        self.assertIn("?: defaultsByBundle[bundle.bundleId].orEmpty()", source)
+
 if __name__ == "__main__":
     unittest.main()
