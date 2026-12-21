@@ -67,7 +67,9 @@ class Patcher270MigrationContractTest(unittest.TestCase):
         self.assertIn("WorkspaceManager.createShadowCopy(file,", loader)
         self.assertIn("loadPatchesFromJar(setOf(shadowCopy))", loader)
         self.assertIn("requiredPatcherVersion(mpp: File)", compat)
-        self.assertIn("isNewerVersion(required, current)", compat)
+        self.assertIn("PatchBundleManifest.of(mpp)", compat)
+        self.assertIn("manifest.requiresNewerPatcher(current)", compat)
+        self.assertNotIn("ZipInputStream", compat)
 
 if __name__ == "__main__":
     unittest.main()
