@@ -23,8 +23,6 @@ import app.morphe.gui.data.model.PatchSourceType
 import app.morphe.gui.data.model.SourceVersionPref
 import app.morphe.morphe_desktop.generated.resources.*
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -67,6 +65,61 @@ object EnabledSourcesLoader {
         val downloadFraction: Float? = null,
     )
 
+    /**
+     * Serializes progress from parallel resolvers. The overall fraction has a fixed
+     * denominator (all enabled sources) and never moves backwards. Resolving a
+     * source, even unsuccessfully, finishes its progress slot, not its trust check.
+     */
+    internal class ProgressTracker(
+        private val sources: List<PatchSource>,
+        private val onSourceProgress: ((SourceLoadProgress) -> Unit)?,
+        private val onDownloadProgress: ((String, Float) -> Unit)?,
+    ) {
+        private val fractions = FloatArray(sources.size)
+        private val downloading = BooleanArray(sources.size)
+        private val finished = BooleanArray(sources.size)
+        private var shownDownload: Int? = null
+
+        @Synchronized
+        fun start() {
+            if (sources.isNotEmpty()) report()
+        }
+
+        @Synchronized
+        fun download(index: Int, fraction: Float) {
+            if (finished[index] || !fraction.isFinite() || fraction !in 0f..1f) return
+            downloading[index] = true
+            fractions[index] = maxOf(fractions[index], fraction)
+            report()
+        }
+
+        @Synchronized
+        fun finish(index: Int, publish: Boolean = true) {
+            if (finished[index]) return
+            finished[index] = true
+            fractions[index] = 1f
+            if (publish) report()
+        }
+
+        private fun report() {
+            if (onSourceProgress == null && onDownloadProgress == null) return
+            val current = sources.indices.firstOrNull { !finished[it] }
+            val combined = if (downloading.any { it }) fractions.average().toFloat() else null
+            onSourceProgress?.invoke(SourceLoadProgress(
+                completed = finished.count { it },
+                total = sources.size,
+                activeSource = current?.let { sources[it] },
+                // Do not drop back to completed/total while downloaded sources still resolve.
+                downloadFraction = combined?.takeIf { current != null && it > 0f }?.coerceAtMost(0.999f),
+            ))
+            if (combined != null) {
+                shownDownload = shownDownload?.takeUnless { finished[it] }
+                    ?: sources.indices.firstOrNull { downloading[it] && !finished[it] }
+                shownDownload?.let { onDownloadProgress?.invoke(sources[it].name, combined) }
+            }
+        }
+    }
+
     data class Result(
         /** Resolution outcome per source (success or failure). */
         val resolved: List<ResolvedSource>,
@@ -100,16 +153,9 @@ object EnabledSourcesLoader {
         forceRefresh: Boolean = false,
         onSourceProgress: ((SourceLoadProgress) -> Unit)? = null,
     ): Result = withContext(Dispatchers.IO) { supervisorScope {
-        val total = enabled.size
-        val completed = AtomicInteger(0)
-        val active = ConcurrentHashMap<String, PatchSource>().apply {
-            enabled.forEach { (source, _) -> put(source.id, source) }
-        }
-        val fractions = ConcurrentHashMap<String, Float>()
-        if (total > 0) {
-            onSourceProgress?.invoke(SourceLoadProgress(0, total, enabled.first().first))
-        }
-        val resolved = enabled.map { (source, repo) ->
+        val progress = ProgressTracker(enabled.map { it.first }, onSourceProgress, onDownloadProgress)
+        progress.start()
+        val resolved = enabled.mapIndexed { index, (source, repo) ->
             async(Dispatchers.IO) {
                 try {
                     val resolvedSource = resolve(
@@ -117,22 +163,7 @@ object EnabledSourcesLoader {
                         repo = repo,
                         pref = prefsBySource[source.id],
                         excludedMppPatterns = excludedMppPatterns,
-                        onDownloadProgress = { name, pct ->
-                            onDownloadProgress?.invoke(name, pct)
-                            if (pct.isFinite() && pct in 0f..1f) {
-                                fractions[source.id] = pct
-                            } else {
-                                fractions.remove(source.id)
-                            }
-                            onSourceProgress?.invoke(
-                                SourceLoadProgress(
-                                    completed = completed.get(),
-                                    total = total,
-                                    activeSource = source,
-                                    downloadFraction = pct.takeIf { it.isFinite() && it > 0f && it < 1f },
-                                )
-                            )
-                        },
+                        onDownloadProgress = { _, pct -> progress.download(index, pct) },
                         forceRefresh = forceRefresh,
                     )
                     val file = resolvedSource.patchFile
@@ -153,20 +184,7 @@ object EnabledSourcesLoader {
                 } catch (e: Exception) {
                     ResolvedSource(source = source, error = e.message ?: e.javaClass.simpleName)
                 } finally {
-                    active.remove(source.id)
-                    fractions.remove(source.id)
-                    val done = completed.incrementAndGet()
-                    if (isActive) {
-                        val next = enabled.firstOrNull { active.containsKey(it.first.id) }?.first
-                        onSourceProgress?.invoke(
-                            SourceLoadProgress(
-                                completed = done,
-                                total = total,
-                                activeSource = next,
-                                downloadFraction = next?.let { fractions[it.id] }?.takeIf { it > 0f && it < 1f },
-                            )
-                        )
-                    }
+                    progress.finish(index, publish = isActive)
                 }
             }
         }.awaitAll()

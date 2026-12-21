@@ -125,8 +125,7 @@ internal fun SupportedAppsListPane(
     val matchingRecords = remember(searchQuery, patchedRecords, historyNames) {
         if (searchQuery.isBlank()) patchedRecords
         else patchedRecords.filter {
-            (historyNames[it.packageName] ?: it.displayName).contains(searchQuery, ignoreCase = true) ||
-            it.packageName.contains(searchQuery, ignoreCase = true)
+            matchesPatchedHistorySearch(it, historyNames[it.packageName] ?: it.displayName, searchQuery)
         }
     }
     val filteredRecords = remember(matchingRecords, order, patchedStates, installedPackages, historyNames) {

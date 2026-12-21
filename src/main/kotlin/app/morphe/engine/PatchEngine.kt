@@ -824,6 +824,7 @@ object PatchEngine {
                             displayName = config.appDisplayName?.takeIf { it.isNotBlank() }
                                 ?: config.historyMetadata?.displayName?.takeIf { it.isNotBlank() }
                                 ?: packageName,
+                            appLabel = manifest?.applicationLabel?.trim()?.takeIf { it.isNotEmpty() },
                             apkVersion = manifest?.versionName?.takeIf { it.isNotBlank() } ?: packageVersion,
                             apkVersionCode = manifest?.versionCode,
                             inputApkPath = (kept ?: config.inputApk).absolutePath,
