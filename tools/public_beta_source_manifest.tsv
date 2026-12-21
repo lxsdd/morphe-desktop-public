@@ -592,7 +592,7 @@ f644fb06391e7d8815ac40c9e7c1bdbc6fd8d5fb	src/test/kotlin/app/morphe/engine/Origi
 d54df899258851fbd18ecaa267b38b54a1932622	src/test/kotlin/app/morphe/engine/PatchBuildCodeCompatibilityTest.kt
 1b659fdbc1ce21603250e128d62c9ebb8ded0fb8	src/test/kotlin/app/morphe/engine/PatchCacheTrustPreservationTest.kt
 3c6f507d47221b0ef1e2f8099637849f90a3b753	src/test/kotlin/app/morphe/engine/PatchedAppStoreTest.kt
-a764d7a8bc011b3d666f4d4ed1675bbb81a34152	src/test/kotlin/app/morphe/engine/Patcher270CompatibilityBridgeTest.kt
+45b831da07d6b8fbce958e46cc020f8886020bd5	src/test/kotlin/app/morphe/engine/Patcher270CompatibilityBridgeTest.kt
 f8672a767d0ac40e1e24fd651d6cfe30a49a361d	src/test/kotlin/app/morphe/engine/Patcher270NoAdjacentDeletionTest.kt
 e918948e26b4bdd051cedc672caff8f7bec3b848	src/test/kotlin/app/morphe/engine/PatcherCompatibilityMigrationTest.kt
 ed55e6553fe82ff65b13356b0e215643b76853ee	src/test/kotlin/app/morphe/engine/patches/CodebergPatchSourceTest.kt
