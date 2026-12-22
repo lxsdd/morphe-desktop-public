@@ -45,6 +45,37 @@ class SupportedAppCatalogTest {
     }
 
     @Test
+    fun `build-specific metadata rejects wrong and unknown APK build codes`() {
+        val patch = PatchMetadata(
+            name = "Build restricted",
+            compatiblePackages = listOf(CompatiblePackage(
+                name = "com.example.app",
+                versions = listOf("1.2.3"),
+                versionBuildCodes = mapOf("1.2.3" to setOf(100, 200)),
+            )),
+        )
+        assertEquals(true, patch.isCompatibleWith("com.example.app", "1.2.3", versionCode = 100L))
+        assertEquals(true, patch.isCompatibleWith("com.example.app", "1.2.3", versionCode = 200L))
+        assertEquals(false, patch.isCompatibleWith("com.example.app", "1.2.3", versionCode = 300L))
+        assertEquals(false, patch.isCompatibleWith("com.example.app", "1.2.3"))
+        assertEquals(false, patch.isCompatibleWith("other.app", "1.2.3", versionCode = 100L))
+        assertEquals(false, patch.isCompatibleWith("com.example.app", "1.2.4", versionCode = 100L))
+    }
+
+    @Test
+    fun `unrestricted versions preserve old behavior and experimental channel`() {
+        val patch = PatchMetadata(name = "Generic", compatiblePackages = listOf(CompatiblePackage(
+            name = "com.example.app", versions = listOf("1.2.3"),
+            experimentalVersions = listOf("1.2.4"),
+            versionBuildCodes = mapOf("1.2.3" to emptySet()),
+        )))
+        assertEquals(true, patch.isCompatibleWith("com.example.app", "1.2.3"))
+        assertEquals(true, patch.isCompatibleWith("com.example.app", "1.2.3", versionCode = 999L))
+        assertEquals(true, patch.isCompatibleWith("com.example.app", "1.2.4"))
+        assertEquals(false, patch.isCompatibleWith("com.example.app", "1.2.4", includeExperimental = false))
+    }
+
+    @Test
     fun `the newest supported version is reported as the latest stable`() {
         val app = appWith(listOf("9.40.51", "10.1.0"))
 

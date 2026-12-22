@@ -6,6 +6,7 @@
 package app.morphe.engine.patches
 
 import app.morphe.engine.network.HttpService
+import app.morphe.engine.network.codebergHttpService
 import io.ktor.client.HttpClient
 
 /** URL parsing and provider detection for remote patch sources (GitHub, GitLab, pull requests, deep links). */
@@ -31,52 +32,73 @@ object RemotePatchSourceFactory {
         }
     }
 
-    /** Parses a user-entered URL or specifier into a [Parsed] descriptor, or null if unclassifiable. */
+    /** Resolves only actual trusted host origins; URL substrings are not origin evidence. */
     fun parse(input: String): Parsed? {
         val normalized = normalizeInput(input)
         if (normalized.isBlank()) return null
 
-        // Deep-link form
-        if (normalized.contains("morphe.software/add-source")) {
-            Regex("[?&]github=([^&]+)").find(normalized)?.let { match ->
+        // Bare owner/repo is a documented GitHub shortcut, not an arbitrary URL.
+        if (normalized.matches(Regex("""[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+"""))) {
+            return buildParsed(normalized, PatchProvider.GITHUB)
+        }
+
+        val uriInput = if (normalized.startsWith("github.com/") ||
+            normalized.startsWith("gitlab.com/") ||
+            normalized.startsWith("codeberg.org/")
+        ) "https://$normalized" else normalized
+        val uri = runCatching { java.net.URI(uriInput) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) ||
+            uri.userInfo != null || uri.port != -1 ||
+            uri.rawPath?.contains('%') == true
+        ) return null
+
+        // Refuse lookalike domains and nested github.com / add-source strings.
+        val isGithub = host == "github.com" || host == "www.github.com"
+        val isGitlab = host == "gitlab.com" || host == "www.gitlab.com"
+        val isCodeberg = host == "codeberg.org" || host == "www.codeberg.org"
+        if (host == "morphe.software") {
+            if (uri.path != "/add-source") return null
+            val query = uri.rawQuery ?: return null
+            Regex("(?:^|&)github=([^&]+)").find(query)?.let { match ->
                 return buildParsed(match.groupValues[1], PatchProvider.GITHUB)
             }
-            Regex("[?&]gitlab=([^&]+)").find(normalized)?.let { match ->
+            Regex("(?:^|&)gitlab=([^&]+)").find(query)?.let { match ->
                 return buildParsed(match.groupValues[1], PatchProvider.GITLAB)
             }
             return null
         }
+        if (!isGithub && !isGitlab && !isCodeberg) return null
+        val parts = uri.rawPath?.trim('/')?.split('/') ?: return null
+        if (parts.size < 2) return null
+        val path = "${parts[0]}/${parts[1]}"
 
-        // GitHub PR form: github.com/owner/repo/pull/123
-        val prMatch = Regex("github\\.com/([^/]+)/([^/]+)/pull/(\\d+)").find(normalized)
-        if (prMatch != null) {
-            val owner = prMatch.groupValues[1]
-            val repo = prMatch.groupValues[2]
-            val prNumber = prMatch.groupValues[3]
-            return Parsed(PatchProvider.GITHUB_PR, "$owner/$repo", prNumber = prNumber)
-        }
-
-        if (normalized.contains("github.com/")) {
-            val match = Regex("github\\.com/([^/]+/[^/?#]+)").find(normalized) ?: return null
-            val pinnedTag = githubTagRegex.find(normalized)?.groupValues?.get(1)
-            return buildParsed(match.groupValues[1], PatchProvider.GITHUB, pinnedTag = pinnedTag)
-        }
-
-        if (normalized.contains("gitlab.com/")) {
-            val match = Regex("gitlab\\.com/([^/]+/[^/?#]+)").find(normalized) ?: return null
-            val pinnedTag = gitlabTagRegex.find(normalized)?.groupValues?.get(1)
-            return buildParsed(match.groupValues[1], PatchProvider.GITLAB, pinnedTag = pinnedTag)
-        }
-
-        // Bare "owner/repo" defaults to GitHub; exclude file paths.
-        if (!normalized.startsWith("./") && !normalized.startsWith("../") &&
-            !normalized.endsWith(".mpp", ignoreCase = true) && !normalized.endsWith(".jar", ignoreCase = true) &&
-            normalized.matches(Regex("""[a-zA-Z0-9][a-zA-Z0-9_-]*/[a-zA-Z0-9._-]+"""))
+        if (isGithub && parts.size >= 4 &&
+            parts[2] == "pull" && parts[3].matches(Regex("""[0-9]+"""))
         ) {
-            return buildParsed(normalized, PatchProvider.GITHUB)
+            return buildParsed(path, PatchProvider.GITHUB_PR)?.copy(prNumber = parts[3])
         }
 
-        return null
+        // New providers must not accept misleading arbitrary nested paths.
+        // Codeberg repository URLs or explicit release-tag pages are supported.
+        if (isCodeberg &&
+            parts.size != 2 &&
+            !(parts.size == 5 && parts[2] == "releases" && parts[3] == "tag")
+        ) return null
+        val provider = when {
+            isGithub -> PatchProvider.GITHUB
+            isCodeberg -> PatchProvider.CODEBERG
+            else -> PatchProvider.GITLAB
+        }
+        val parsed = buildParsed(path, provider) ?: return null
+        val releaseTag = if ((isGithub || isCodeberg) && parts.size >= 5 &&
+            parts[2] in listOf("release", "releases") && parts[3] == "tag"
+        ) parts[4] else if (isGitlab && parts.size >= 5 &&
+            parts[2] == "-" && parts[3] == "releases"
+        ) parts[4] else if (isGitlab && parts.size >= 4 &&
+            parts[2] == "releases"
+        ) parts[3] else null
+        return parsed.copy(pinnedTag = releaseTag)
     }
 
     /** Parses and instantiates a [RemotePatchSource] from [input]. */
@@ -100,7 +122,7 @@ object RemotePatchSourceFactory {
 
     private fun buildParsed(rawPath: String, provider: PatchProvider, pinnedTag: String? = null): Parsed? {
         val clean = rawPath.trimEnd('/').removeSuffix(".git")
-        if (!clean.contains('/') || clean.split('/').size != 2) return null
+        if (!clean.matches(Regex("""[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+"""))) return null
         return Parsed(provider, clean, pinnedTag = pinnedTag)
     }
 
@@ -115,6 +137,7 @@ object RemotePatchSourceFactory {
             get() = when (provider) {
                 PatchProvider.GITHUB -> "https://github.com/$repoPath"
                 PatchProvider.GITLAB -> "https://gitlab.com/$repoPath"
+                PatchProvider.CODEBERG -> "https://codeberg.org/$repoPath"
                 PatchProvider.GITHUB_PR -> "https://github.com/$repoPath/pull/$prNumber"
             }
 
@@ -123,6 +146,7 @@ object RemotePatchSourceFactory {
             return when (provider) {
                 PatchProvider.GITHUB -> GitHubPatchSource(service, repoPath)
                 PatchProvider.GITLAB -> GitLabPatchSource(service, repoPath)
+                PatchProvider.CODEBERG -> CodebergPatchSource(codebergHttpService, repoPath)
                 PatchProvider.GITHUB_PR -> {
                     val parts = repoPath.split('/')
                     val owner = parts.getOrNull(0) ?: ""

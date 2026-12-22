@@ -54,9 +54,12 @@ class PatchSourceManager(
     suspend fun initialize() {
         configRepository.migrateSourceChannelFlags()
         val source = configRepository.getActivePatchSource()
+        // Snapshot all configured sources before binding a cache. Older
+        // configurations can contain two distinct GitHub origins sharing one
+        // flattened signer/cache directory; block both before any load.
+        refreshEnabledSources()
         cachedActiveSource = source
         cachedActiveRepo = getRepositoryForSource(source)
-        refreshEnabledSources()
         Logger.info("PatchSourceManager initialized with source '${source.name}' (type=${source.type})")
         Logger.info("Enabled sources: ${cachedEnabledSources.joinToString { it.name }}")
     }
@@ -96,7 +99,14 @@ class PatchSourceManager(
 
     /** Returns cached [PatchRepository] for active source, defaulting to built-in repo. */
     fun getActiveRepositorySync(): PatchRepository {
-        return cachedActiveRepo ?: defaultMorpheRepository().also {
+        cachedActiveRepo?.let { return it }
+        // Preserve the legacy uninitialized/local caller fallback, but never
+        // substitute official patches for a selected malformed custom source.
+        check(cachedActiveSource == null ||
+            cachedActiveSource?.type == PatchSourceType.DEFAULT ||
+            cachedActiveSource?.type == PatchSourceType.LOCAL
+        ) { "Selected remote patch source is invalid; refusing official repository fallback." }
+        return defaultMorpheRepository().also {
             if (!isLocalSource()) cachedActiveRepo = it
         }
     }
@@ -111,29 +121,48 @@ class PatchSourceManager(
         return PatchRepository(remote)
     }
 
-    /** Returns cached or newly created [PatchRepository] for [source], or null if local. */
+    /** Source identity is mandatory: a broken custom URL must never load the official MPP. */
     fun getRepositoryForSource(source: PatchSource): PatchRepository? {
         if (source.type == PatchSourceType.LOCAL) return null
-
-        return repositories.getOrPut(source.id) {
-            val remote = if (!source.url.isNullOrBlank()) {
-                RemotePatchSourceFactory.from(source.url, httpClient)
-            } else null
-
-            val finalRemote = remote ?: run {
-                // Map source type to engine provider enum; default source uses GitHub.
-                val provider = when (source.type) {
-                    PatchSourceType.GITLAB -> PatchProvider.GITLAB
-                    else -> PatchProvider.GITHUB
-                }
-                RemotePatchSourceFactory.build(
-                    provider,
-                    RemotePatchSourceFactory.DEFAULT_REPO_PATH,
-                    httpClient,
-                )
+        if (_allSources.value.any {
+            it.id != source.id &&
+                PatchSourceDuplicateGuard.sharesAmbiguousLegacyGitHubCache(it, source)
+        }) {
+            Logger.warn("Ambiguous historic GitHub patch cache for source '${source.name}': no signer or MPP will be reused")
+            return null
+        }
+        val parsed = source.url?.takeIf { it.isNotBlank() }?.let(RemotePatchSourceFactory::parse)
+        val remote = when (source.type) {
+            PatchSourceType.DEFAULT -> {
+                // Built-in, nondeletable source may lack an explicit URL in old config.
+                // Any contradictory configured URL is rejected instead of silently trusted.
+                if (source.url.isNullOrBlank() ||
+                    (parsed?.provider == PatchProvider.GITHUB &&
+                        parsed.repoPath.equals(RemotePatchSourceFactory.DEFAULT_REPO_PATH, ignoreCase = true))
+                ) {
+                    RemotePatchSourceFactory.build(
+                        PatchProvider.GITHUB, RemotePatchSourceFactory.DEFAULT_REPO_PATH, httpClient,
+                    )
+                } else null
             }
-            Logger.info("Creating PatchRepository for source '${source.name}' (repo=${finalRemote.repoPath}, provider=${finalRemote.provider})")
-            PatchRepository(finalRemote)
+            PatchSourceType.GITHUB -> parsed?.takeIf {
+                it.provider == PatchProvider.GITHUB || it.provider == PatchProvider.GITHUB_PR
+            }?.instantiate(httpClient)
+            PatchSourceType.GITLAB -> parsed?.takeIf {
+                it.provider == PatchProvider.GITLAB
+            }?.instantiate(httpClient)
+            PatchSourceType.CODEBERG -> parsed?.takeIf {
+                it.provider == PatchProvider.CODEBERG
+            }?.instantiate(httpClient)
+            PatchSourceType.LOCAL -> null
+        }
+        if (remote == null) {
+            Logger.warn("Invalid or mismatched configured patch source '${source.name}' (id=${source.id}); no fallback")
+            return null
+        }
+        return repositories.getOrPut(source.id) {
+            Logger.info("Creating PatchRepository for source '${source.name}' (repo=${remote.repoPath}, provider=${remote.provider})")
+            PatchRepository(remote)
         }
     }
 
@@ -182,8 +211,19 @@ class PatchSourceManager(
     /** Removes a patch source by ID and clears its cached repository. */
     suspend fun removeSource(id: String) {
         configRepository.removePatchSource(id)
-        repositories.remove(id)
         refreshEnabledSources()
+        // The default source is protected: only evict a repository if the
+        // source was actually removed from persistent configuration.
+        if (_allSources.value.none { it.id == id }) {
+            repositories.remove(id)
+        }
+        // Removing the selected source changes the persisted active ID.
+        // Quick/Expert must not keep patching with the removed source.
+        val persistedActive = configRepository.getActivePatchSource()
+        if (cachedActiveSource != persistedActive) {
+            cachedActiveSource = persistedActive
+            cachedActiveRepo = getRepositoryForSource(persistedActive)
+        }
         _sourceVersion.value++
     }
 
@@ -194,25 +234,41 @@ class PatchSourceManager(
         _sourceVersion.value++
     }
 
-    /** Updates patch source configuration and invalidates cached repository. */
+    /** Keep release caches on a name/channel edit; only a changed endpoint
+     * (provider/type or URL) can invalidate the existing repository instance.
+     */
     suspend fun updateSource(updated: PatchSource) {
+        val previous = _allSources.value.firstOrNull { it.id == updated.id }
         configRepository.updatePatchSource(updated)
-        repositories.remove(updated.id)
-        if (cachedActiveSource?.id == updated.id) {
-            cachedActiveSource = updated
-            cachedActiveRepo = getRepositoryForSource(updated)
-        }
+        // The built-in source allows channel edits but rejects name/URL
+        // changes. A failed disk write can also leave the old value intact.
+        // Bind runtime identity to what was really persisted, not the form.
         refreshEnabledSources()
+        val persisted = _allSources.value.firstOrNull { it.id == updated.id }
+        if (previous == null || persisted == null ||
+            previous.type != persisted.type || previous.url != persisted.url
+        ) {
+            repositories.remove(updated.id)
+        }
+        if (cachedActiveSource?.id == updated.id) {
+            val actualActive = persisted ?: configRepository.getActivePatchSource()
+            cachedActiveSource = actualActive
+            cachedActiveRepo = getRepositoryForSource(actualActive)
+        }
         _sourceVersion.value++
     }
 
     /** Syncs the official source name from the bundle manifest if different. */
     suspend fun syncSourceNameIfChanged(sourceId: String, newName: String) {
         val current = _allSources.value.firstOrNull { it.id == sourceId } ?: return
-        if (current.name != newName && newName.isNotBlank() && !PatchSourceNaming.isRawOrCorruptedName(newName)) {
+        if (current.name != newName && newName.isNotBlank() &&
+            !PatchSourceNaming.isRawOrCorruptedName(newName) &&
+            !PatchSourceNaming.keepConfiguredName(current.name, current.url, current.filePath)
+        ) {
             Logger.info("Syncing patch source '${current.name}' (id=$sourceId) name from manifest -> '$newName'")
             configRepository.updatePatchSource(current.copy(name = newName))
-            repositories.remove(sourceId)
+            // A display-name correction must not discard an otherwise valid
+            // parsed bundle or the repository's signer/release cache.
             refreshEnabledSources()
             _sourceVersion.value++
         }

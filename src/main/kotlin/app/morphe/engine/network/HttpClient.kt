@@ -35,7 +35,21 @@ val sharedHttpClient: HttpClient by lazy { createHttpClient() }
 fun createHttpClient(
     json: Json = defaultHttpJson,
     onLog: ((String) -> Unit)? = null,
+): HttpClient = createConfiguredHttpClient(json, onLog, allowRedirects = true)
+
+/** Public Codeberg metadata and assets must not leave the validated origin by redirect. */
+internal fun createCodebergHttpClient(): HttpClient =
+    createConfiguredHttpClient(defaultHttpJson, null, allowRedirects = false)
+
+/** Reuse the restricted connection pool across all Codeberg sources and changelog reads. */
+internal val codebergHttpService: HttpService by lazy { HttpService(createCodebergHttpClient()) }
+
+private fun createConfiguredHttpClient(
+    json: Json,
+    onLog: ((String) -> Unit)?,
+    allowRedirects: Boolean,
 ): HttpClient = HttpClient(OkHttp) {
+    followRedirects = allowRedirects
     engine {
         config {
             dns { hostname ->
@@ -43,8 +57,8 @@ fun createHttpClient(
                 all.filterIsInstance<Inet4Address>().ifEmpty { all }
             }
             protocols(listOf(Protocol.HTTP_1_1))
-            followRedirects(true)
-            followSslRedirects(true)
+            followRedirects(allowRedirects)
+            followSslRedirects(allowRedirects)
         }
     }
     install(ContentNegotiation) {

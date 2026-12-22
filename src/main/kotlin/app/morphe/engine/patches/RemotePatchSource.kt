@@ -38,6 +38,7 @@ interface RemotePatchSource {
 enum class PatchProvider {
     GITHUB,
     GITLAB,
+    CODEBERG,
     GITHUB_PR,
 }
 

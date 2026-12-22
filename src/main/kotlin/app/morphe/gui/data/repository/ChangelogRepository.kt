@@ -6,6 +6,7 @@
 package app.morphe.gui.data.repository
 
 import app.morphe.engine.network.HttpService
+import app.morphe.engine.network.codebergHttpService
 import app.morphe.engine.patches.PatchProvider
 import app.morphe.engine.patches.RemotePatchSourceFactory
 import app.morphe.engine.util.Logger
@@ -38,11 +39,12 @@ class ChangelogRepository(
 
     suspend fun entriesFor(source: PatchSource, prerelease: Boolean): List<ChangelogEntry>? =
         withContext(Dispatchers.IO) {
-            val url = changelogUrl(source, prerelease) ?: return@withContext null
+            val url = patchSourceChangelogUrl(source, prerelease) ?: return@withContext null
             mutex.withLock {
                 fresh(url)?.let { return@withContext it }
                 val entries = try {
-                    ChangelogParser.parse(http.request<String>(url))
+                    val sourceHttp = if (source.type == PatchSourceType.CODEBERG) codebergHttpService else http
+                    ChangelogParser.parse(sourceHttp.request<String>(url))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -86,23 +88,23 @@ class ChangelogRepository(
             }
         }
 
-    private fun changelogUrl(source: PatchSource, prerelease: Boolean): String? {
-        if (source.type == PatchSourceType.LOCAL) return null
-        val url = source.url?.takeIf { it.isNotBlank() } ?: return null
-        val parsed = RemotePatchSourceFactory.parse(url) ?: return null
-        val branch = if (prerelease) "dev" else "main"
-        return when (parsed.provider) {
-            PatchProvider.GITHUB ->
-                "$GITHUB_RAW_BASE/${parsed.repoPath}/$branch/$CHANGELOG_FILE"
-            PatchProvider.GITLAB ->
-                "$GITLAB_BASE/${parsed.repoPath}/-/raw/$branch/$CHANGELOG_FILE"
-            PatchProvider.GITHUB_PR -> null
-        }
-    }
+}
 
-    private companion object {
-        const val GITHUB_RAW_BASE = "https://raw.githubusercontent.com"
-        const val GITLAB_BASE = "https://gitlab.com"
-        const val CHANGELOG_FILE = "CHANGELOG.md"
+/** Read-only changelog metadata; never changes signer or source state. */
+internal fun patchSourceChangelogUrl(source: PatchSource, prerelease: Boolean): String? {
+    if (source.type == PatchSourceType.LOCAL) return null
+    val url = source.url?.takeIf { it.isNotBlank() } ?: return null
+    val parsed = RemotePatchSourceFactory.parse(url) ?: return null
+    if ((source.type == PatchSourceType.CODEBERG) != (parsed.provider == PatchProvider.CODEBERG)) return null
+    val branch = if (prerelease) "dev" else "main"
+    return when (parsed.provider) {
+        PatchProvider.GITHUB -> "$GITHUB_RAW_BASE/${parsed.repoPath}/$branch/$CHANGELOG_FILE"
+        PatchProvider.GITLAB -> "$GITLAB_BASE/${parsed.repoPath}/-/raw/$branch/$CHANGELOG_FILE"
+        PatchProvider.CODEBERG -> "https://codeberg.org/${parsed.repoPath}/raw/branch/$branch/$CHANGELOG_FILE"
+        PatchProvider.GITHUB_PR -> null
     }
 }
+
+private const val GITHUB_RAW_BASE = "https://raw.githubusercontent.com"
+private const val GITLAB_BASE = "https://gitlab.com"
+private const val CHANGELOG_FILE = "CHANGELOG.md"

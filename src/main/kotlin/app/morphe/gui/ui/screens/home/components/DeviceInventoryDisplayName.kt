@@ -48,4 +48,13 @@ internal fun resolvePatchedHistoryDisplayName(
     originalPackageName = record.packageName,
     originalCatalogName = supportedApps.firstOrNull { it.packageName == record.packageName }?.displayName,
     installedCatalogName = supportedApps.firstOrNull { it.packageName == record.installedPackageName }?.displayName,
+    androidResolvedName = record.appLabel,
 )
+
+/** Search presentation names and both exact identities without changing a history key. */
+internal fun matchesPatchedHistorySearch(
+    record: app.morphe.engine.model.PatchedAppRecord,
+    resolvedName: String,
+    query: String,
+): Boolean = listOf(resolvedName, record.displayName, record.packageName, record.installedPackageName)
+    .any { it.contains(query, ignoreCase = true) }

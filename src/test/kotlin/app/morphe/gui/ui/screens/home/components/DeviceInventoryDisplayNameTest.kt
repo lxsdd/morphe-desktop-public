@@ -2,8 +2,11 @@ package app.morphe.gui.ui.screens.home.components
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import app.morphe.engine.model.PatchedAppRecord
 import app.morphe.engine.model.SupportedApp
+import kotlinx.serialization.json.Json
 
 class DeviceInventoryDisplayNameTest {
     private fun name(
@@ -124,5 +127,40 @@ class DeviceInventoryDisplayNameTest {
         assertEquals("org.example.unknown", resolvePatchedHistoryDisplayName(
             record("org.example.unknown", "org.example.unknown"),
             listOf(catalog("org.example.other", "Wrong app"))))
+    }
+
+    @Test fun `patched label wins in history without changing either package or original name`() {
+        val patched = record("org.example.original", "Original name", "org.example.clone")
+            .copy(appLabel = "Patched name")
+        assertEquals("Patched name", resolvePatchedHistoryDisplayName(patched,
+            listOf(catalog("org.example.original", "Catalog name"))))
+        assertEquals("org.example.original", patched.packageName)
+        assertEquals("org.example.clone", patched.installedPackageName)
+        assertEquals("Original name", patched.displayName)
+    }
+
+    @Test fun `old history still decodes and patched name survives serialization`() {
+        val json = Json { encodeDefaults = false }
+        val old = record("org.example.original", "Original", "org.example.clone")
+        val oldBytes = json.encodeToString(PatchedAppRecord.serializer(), old)
+        assertFalse(oldBytes.contains("appLabel"))
+        assertEquals(old, json.decodeFromString(PatchedAppRecord.serializer(), oldBytes))
+        val patched = old.copy(appLabel = "Patched")
+        val readback = json.decodeFromString(PatchedAppRecord.serializer(),
+            json.encodeToString(PatchedAppRecord.serializer(), patched))
+        assertEquals(patched, readback)
+        assertEquals("Patched", resolvePatchedHistoryDisplayName(readback, emptyList()))
+        assertEquals("Original", resolvePatchedHistoryDisplayName(old.copy(appLabel = " "), emptyList()))
+        assertEquals("Original", resolvePatchedHistoryDisplayName(old.copy(appLabel = old.installedPackageName), emptyList()))
+    }
+
+    @Test fun `history search finds both labels and both package identities`() {
+        val patched = record("org.example.original", "Original name", "org.example.clone")
+            .copy(appLabel = "Patched name")
+        val title = resolvePatchedHistoryDisplayName(patched, emptyList())
+        for (query in listOf("PATCHED", "Original name", "org.example.original", "org.example.clone")) {
+            assertTrue(matchesPatchedHistorySearch(patched, title, query))
+        }
+        assertFalse(matchesPatchedHistorySearch(patched, title, "unrelated app"))
     }
 }

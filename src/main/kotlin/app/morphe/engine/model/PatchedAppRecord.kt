@@ -35,6 +35,8 @@ data class PatchedAppRecord(
 
     val patchedAt: Long,
     val patchedWithMorpheVersion: String,
+    /** Resolved label read from the finished APK, if available. Presentation only. */
+    val appLabel: String? = null,
 ) {
     val installedPackageName: String get() = currentPackageName?.takeIf { it.isNotBlank() } ?: packageName
 
